@@ -1,0 +1,681 @@
+{
+  "evaluated_at": "2026-12-01T05:15:56.221224+00:00",
+  "elapsed_seconds": 1271.74,
+  "models": {
+    "sbert": "sentence-transformers/all-MiniLM-L6-v2",
+    "nli": "cross-encoder/nli-deberta-v3-small"
+  },
+  "thresholds": {
+    "top_k": 3,
+    "sim_threshold": 0.2,
+    "entailment_threshold": 0.45,
+    "contradiction_threshold": 0.45
+  },
+  "split_info": {
+    "dev_source": "pqa_artificial",
+    "dev_records": 200,
+    "dev_unique_questions": 100,
+    "eval_source": "pqa_labeled",
+    "eval_records": 2000,
+    "eval_unique_questions": 1000,
+    "question_overlap_between_dev_and_eval": 0
+  },
+  "dev_calibration": {
+    "dev_count": 200,
+    "best_config": {
+      "entailment_th": 0.45,
+      "contradiction_th": 0.45,
+      "count": 200,
+      "accuracy": 0.515,
+      "precision": 0.5078,
+      "recall": 0.98,
+      "f1": 0.6689,
+      "confusion_matrix": [
+        [
+          5,
+          95
+        ],
+        [
+          2,
+          98
+        ]
+      ],
+      "tn": 5,
+      "fp": 95,
+      "fn": 2,
+      "tp": 98
+    },
+    "all_grid_results": [
+      {
+        "entailment_th": 0.45,
+        "contradiction_th": 0.45,
+        "count": 200,
+        "accuracy": 0.515,
+        "precision": 0.5078,
+        "recall": 0.98,
+        "f1": 0.6689,
+        "confusion_matrix": [
+          [
+            5,
+            95
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 5,
+        "fp": 95,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.45,
+        "contradiction_th": 0.5,
+        "count": 200,
+        "accuracy": 0.515,
+        "precision": 0.5078,
+        "recall": 0.98,
+        "f1": 0.6689,
+        "confusion_matrix": [
+          [
+            5,
+            95
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 5,
+        "fp": 95,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.45,
+        "contradiction_th": 0.6,
+        "count": 200,
+        "accuracy": 0.515,
+        "precision": 0.5078,
+        "recall": 0.98,
+        "f1": 0.6689,
+        "confusion_matrix": [
+          [
+            5,
+            95
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 5,
+        "fp": 95,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.55,
+        "contradiction_th": 0.45,
+        "count": 200,
+        "accuracy": 0.515,
+        "precision": 0.5078,
+        "recall": 0.98,
+        "f1": 0.6689,
+        "confusion_matrix": [
+          [
+            5,
+            95
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 5,
+        "fp": 95,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.55,
+        "contradiction_th": 0.5,
+        "count": 200,
+        "accuracy": 0.515,
+        "precision": 0.5078,
+        "recall": 0.98,
+        "f1": 0.6689,
+        "confusion_matrix": [
+          [
+            5,
+            95
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 5,
+        "fp": 95,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.55,
+        "contradiction_th": 0.6,
+        "count": 200,
+        "accuracy": 0.515,
+        "precision": 0.5078,
+        "recall": 0.98,
+        "f1": 0.6689,
+        "confusion_matrix": [
+          [
+            5,
+            95
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 5,
+        "fp": 95,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.6,
+        "contradiction_th": 0.45,
+        "count": 200,
+        "accuracy": 0.51,
+        "precision": 0.5052,
+        "recall": 0.98,
+        "f1": 0.6667,
+        "confusion_matrix": [
+          [
+            4,
+            96
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 4,
+        "fp": 96,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.6,
+        "contradiction_th": 0.5,
+        "count": 200,
+        "accuracy": 0.51,
+        "precision": 0.5052,
+        "recall": 0.98,
+        "f1": 0.6667,
+        "confusion_matrix": [
+          [
+            4,
+            96
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 4,
+        "fp": 96,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.6,
+        "contradiction_th": 0.6,
+        "count": 200,
+        "accuracy": 0.51,
+        "precision": 0.5052,
+        "recall": 0.98,
+        "f1": 0.6667,
+        "confusion_matrix": [
+          [
+            4,
+            96
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 4,
+        "fp": 96,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.65,
+        "contradiction_th": 0.45,
+        "count": 200,
+        "accuracy": 0.51,
+        "precision": 0.5052,
+        "recall": 0.98,
+        "f1": 0.6667,
+        "confusion_matrix": [
+          [
+            4,
+            96
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 4,
+        "fp": 96,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.65,
+        "contradiction_th": 0.5,
+        "count": 200,
+        "accuracy": 0.51,
+        "precision": 0.5052,
+        "recall": 0.98,
+        "f1": 0.6667,
+        "confusion_matrix": [
+          [
+            4,
+            96
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 4,
+        "fp": 96,
+        "fn": 2,
+        "tp": 98
+      },
+      {
+        "entailment_th": 0.65,
+        "contradiction_th": 0.6,
+        "count": 200,
+        "accuracy": 0.51,
+        "precision": 0.5052,
+        "recall": 0.98,
+        "f1": 0.6667,
+        "confusion_matrix": [
+          [
+            4,
+            96
+          ],
+          [
+            2,
+            98
+          ]
+        ],
+        "tn": 4,
+        "fp": 96,
+        "fn": 2,
+        "tp": 98
+      }
+    ]
+  },
+  "overall": {
+    "count": 2000,
+    "accuracy": 0.512,
+    "precision": 0.5061,
+    "recall": 0.989,
+    "f1": 0.6696,
+    "confusion_matrix": [
+      [
+        35,
+        965
+      ],
+      [
+        11,
+        989
+      ]
+    ],
+    "tn": 35,
+    "fp": 965,
+    "fn": 11,
+    "tp": 989
+  },
+  "overall_contradiction_only": {
+    "count": 2000,
+    "accuracy": 0.508,
+    "precision": 0.5129,
+    "recall": 0.318,
+    "f1": 0.3926,
+    "confusion_matrix": [
+      [
+        698,
+        302
+      ],
+      [
+        682,
+        318
+      ]
+    ],
+    "tn": 698,
+    "fp": 302,
+    "fn": 682,
+    "tp": 318
+  },
+  "by_difficulty": {
+    "easy": {
+      "count": 548,
+      "accuracy": 0.5164,
+      "precision": 0.5084,
+      "recall": 0.9927,
+      "f1": 0.6724,
+      "confusion_matrix": [
+        [
+          11,
+          263
+        ],
+        [
+          2,
+          272
+        ]
+      ],
+      "tn": 11,
+      "fp": 263,
+      "fn": 2,
+      "tp": 272,
+      "claim_label_counts": {
+        "UNSUPPORTED": 631,
+        "SUPPORTED": 66,
+        "CONTRADICTED": 187
+      }
+    },
+    "hard": {
+      "count": 816,
+      "accuracy": 0.5049,
+      "precision": 0.5025,
+      "recall": 0.9828,
+      "f1": 0.665,
+      "confusion_matrix": [
+        [
+          11,
+          397
+        ],
+        [
+          7,
+          401
+        ]
+      ],
+      "tn": 11,
+      "fp": 397,
+      "fn": 7,
+      "tp": 401,
+      "claim_label_counts": {
+        "UNSUPPORTED": 914,
+        "SUPPORTED": 100,
+        "CONTRADICTED": 261
+      }
+    },
+    "medium": {
+      "count": 636,
+      "accuracy": 0.5173,
+      "precision": 0.5089,
+      "recall": 0.9937,
+      "f1": 0.6731,
+      "confusion_matrix": [
+        [
+          13,
+          305
+        ],
+        [
+          2,
+          316
+        ]
+      ],
+      "tn": 13,
+      "fp": 305,
+      "fn": 2,
+      "tp": 316,
+      "claim_label_counts": {
+        "SUPPORTED": 72,
+        "CONTRADICTED": 219,
+        "UNSUPPORTED": 724
+      }
+    }
+  },
+  "by_category_paired": {
+    "Incomplete Information": {
+      "count": 424,
+      "accuracy": 0.5118,
+      "precision": 0.5061,
+      "recall": 0.9858,
+      "f1": 0.6688,
+      "confusion_matrix": [
+        [
+          8,
+          204
+        ],
+        [
+          3,
+          209
+        ]
+      ],
+      "tn": 8,
+      "fp": 204,
+      "fn": 3,
+      "tp": 209,
+      "claim_label_counts": {
+        "UNSUPPORTED": 531,
+        "SUPPORTED": 60,
+        "CONTRADICTED": 136
+      }
+    },
+    "Mechanism and Pathway Misattribution": {
+      "count": 66,
+      "accuracy": 0.5303,
+      "precision": 0.5156,
+      "recall": 1.0,
+      "f1": 0.6804,
+      "confusion_matrix": [
+        [
+          2,
+          31
+        ],
+        [
+          0,
+          33
+        ]
+      ],
+      "tn": 2,
+      "fp": 31,
+      "fn": 0,
+      "tp": 33,
+      "claim_label_counts": {
+        "SUPPORTED": 8,
+        "CONTRADICTED": 15,
+        "UNSUPPORTED": 86
+      }
+    },
+    "Methodological and Evidence Fabrication": {
+      "count": 6,
+      "accuracy": 0.5,
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6667,
+      "confusion_matrix": [
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "tn": 0,
+      "fp": 3,
+      "fn": 0,
+      "tp": 3,
+      "claim_label_counts": {
+        "UNSUPPORTED": 6,
+        "CONTRADICTED": 4
+      }
+    },
+    "Misinterpretation of #Question#": {
+      "count": 1504,
+      "accuracy": 0.5113,
+      "precision": 0.5058,
+      "recall": 0.9894,
+      "f1": 0.6694,
+      "confusion_matrix": [
+        [
+          25,
+          727
+        ],
+        [
+          8,
+          744
+        ]
+      ],
+      "tn": 25,
+      "fp": 727,
+      "fn": 8,
+      "tp": 744,
+      "claim_label_counts": {
+        "SUPPORTED": 170,
+        "UNSUPPORTED": 1646,
+        "CONTRADICTED": 512
+      }
+    }
+  },
+  "by_category_hallucinated_only": {
+    "Incomplete Information": {
+      "count": 212,
+      "accuracy": 0.9858,
+      "precision": 1.0,
+      "recall": 0.9858,
+      "f1": 0.9929,
+      "confusion_matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          3,
+          209
+        ]
+      ],
+      "tn": 0,
+      "fp": 0,
+      "fn": 3,
+      "tp": 209,
+      "claim_label_counts": {
+        "UNSUPPORTED": 208,
+        "CONTRADICTED": 66,
+        "SUPPORTED": 9
+      },
+      "detection_rate_recall": 0.9858
+    },
+    "Mechanism and Pathway Misattribution": {
+      "count": 33,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "confusion_matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          33
+        ]
+      ],
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "tp": 33,
+      "claim_label_counts": {
+        "UNSUPPORTED": 35,
+        "CONTRADICTED": 7
+      },
+      "detection_rate_recall": 1.0
+    },
+    "Methodological and Evidence Fabrication": {
+      "count": 3,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "confusion_matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "tp": 3,
+      "claim_label_counts": {
+        "UNSUPPORTED": 3,
+        "CONTRADICTED": 2
+      },
+      "detection_rate_recall": 1.0
+    },
+    "Misinterpretation of #Question#": {
+      "count": 752,
+      "accuracy": 0.9894,
+      "precision": 1.0,
+      "recall": 0.9894,
+      "f1": 0.9947,
+      "confusion_matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          8,
+          744
+        ]
+      ],
+      "tn": 0,
+      "fp": 0,
+      "fn": 8,
+      "tp": 744,
+      "claim_label_counts": {
+        "UNSUPPORTED": 657,
+        "CONTRADICTED": 252,
+        "SUPPORTED": 16
+      },
+      "detection_rate_recall": 0.9894
+    }
+  },
+  "claim_distribution_by_answer_type": {
+    "ground_truth_answers": {
+      "SUPPORTED": 213,
+      "CONTRADICTED": 340,
+      "UNSUPPORTED": 1366
+    },
+    "hallucinated_answers": {
+      "UNSUPPORTED": 903,
+      "CONTRADICTED": 327,
+      "SUPPORTED": 25
+    }
+  },
+  "plot_paths": {
+    "confusion_matrix": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\eval_outputs\\confusion_matrix.png",
+    "difficulty_performance": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\eval_outputs\\difficulty_performance.png",
+    "category_performance": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\eval_outputs\\category_performance.png",
+    "claim_label_distribution": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\eval_outputs\\claim_label_distribution.png"
+  },
+  "predictions_file": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\eval_outputs\\medhallu_predictions.jsonl"
+}

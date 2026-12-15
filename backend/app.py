@@ -1,0 +1,434 @@
+"""MedVerify AI backend: claim extraction, PubMed & WHO retrieval, claim verification, LLM generation."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+import requests
+from flask import Flask, Response, jsonify, request
+from flask_cors import CORS
+
+BACKEND_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BACKEND_DIR.parent
+for _p in (str(PROJECT_ROOT), str(BACKEND_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(BACKEND_DIR / ".env", override=False)
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+except ImportError:
+    pass
+
+from claim_extraction import split_claims
+from evaluation.llm_comparison import verify_and_compare_llm_answers
+from evidence_retrieval import WHOGuidelineRetriever, best_sentences, keywords, pubmed_search
+from llm_providers import LLMError, ProviderManager
+from translation import (
+    HindiTranslator,
+    TranslationError,
+    validate_translation_integrity,
+    verify_hindi_medical_query,
+)
+from verification import corrected_answer, load_nli
+from verification import verify_claim as _verify_claim_impl
+
+app = Flask(__name__)
+CORS(app, origins=os.getenv("CORS_ORIGINS", "*").split(","))
+
+_who_retriever: WHOGuidelineRetriever | None = None
+_provider_manager: ProviderManager | None = None
+_comparison_lock = threading.Lock()
+_comparison_job: dict = {
+    "running": False,
+    "phase": "idle",
+    "completed": 0,
+    "total": 0,
+    "message": "",
+    "error": None,
+    "started_at": None,
+    "finished_at": None,
+}
+
+LLM_QUESTIONS_PATH = PROJECT_ROOT / "datasets" / "llm_comparison" / "medical_questions.json"
+LLM_RESPONSES_PATH = PROJECT_ROOT / "datasets" / "llm_comparison" / "raw_responses.jsonl"
+LLM_COMPARE_DIR = PROJECT_ROOT / "reports" / "llm_comparison"
+
+
+def get_who_retriever() -> WHOGuidelineRetriever:
+    global _who_retriever
+    if _who_retriever is None:
+        _who_retriever = WHOGuidelineRetriever()
+    return _who_retriever
+
+
+def get_provider_manager() -> ProviderManager:
+    global _provider_manager
+    if _provider_manager is None:
+        _provider_manager = ProviderManager()
+    return _provider_manager
+
+
+def verify_claim(claim: str, arts: list[dict], who_passages: list[dict] | None = None):
+    """Delegate claim verification while honoring module-level `load_nli` overrides."""
+    return _verify_claim_impl(claim, arts, who_passages=who_passages, nli_loader=load_nli)
+
+
+def _run_verification_pipeline(question: str, answer: str) -> tuple[dict | None, tuple[dict, int] | None]:
+    claims = split_claims(answer)
+    if not claims:
+        return None, ({"error": "No verifiable claims found in the answer"}, 422)
+
+    who_retriever = get_who_retriever()
+    results = []
+    try:
+        for c in claims:
+            arts = pubmed_search(f"{keywords(question, 5)} {keywords(c, 8)}", 5)
+            who_passages = who_retriever.search(f"{question} {c}", top_k=2)
+            results.append({"claim": c, **verify_claim(c, arts, who_passages=who_passages)})
+    except requests.RequestException as e:
+        return None, ({"error": f"PubMed unavailable: {e}"}, 502)
+
+    counts = {lbl: sum(r["label"] == lbl for r in results) for lbl in ("SUPPORTED", "UNSUPPORTED", "CONTRADICTED")}
+    return {"results": results, "summary": counts, "corrected_answer": corrected_answer(results)}, None
+
+
+def _handle_llm_generate(provider_override: str | None = None):
+    d = request.get_json(silent=True) or {}
+    question = str(d.get("question", "")).strip()
+    provider = (provider_override or str(d.get("provider", ""))).strip().lower()
+    if not question:
+        return jsonify(error="'question' is required"), 400
+    if not provider:
+        return jsonify(error="'provider' is required ('openai' or 'gemini')"), 400
+
+    model = d.get("model")
+    try:
+        temperature = float(d.get("temperature", 0.2))
+        max_tokens = int(d.get("max_tokens", 512))
+    except (TypeError, ValueError):
+        return jsonify(error="'temperature' must be a number and 'max_tokens' an integer"), 400
+
+    try:
+        generated = get_provider_manager().generate(
+            provider_name=provider,
+            question=question,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    except LLMError as e:
+        return jsonify(error=str(e)), e.status_code
+
+    response_payload = {"question": question, **generated}
+    if d.get("verify"):
+        ver_result, err = _run_verification_pipeline(question, generated["answer"])
+        if err is not None:
+            err_body, status_code = err
+            return jsonify(err_body), status_code
+        response_payload["verification"] = ver_result
+    return response_payload
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/api/extract-claims")
+def extract():
+    text = (request.get_json(silent=True) or {}).get("answer", "").strip()
+    if not text:
+        return jsonify(error="'answer' is required"), 400
+    return {"claims": split_claims(text)}
+
+
+@app.get("/api/search-pubmed")
+def search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify(error="'q' is required"), 400
+    try:
+        return {"articles": pubmed_search(q, int(request.args.get("n", 5)))}
+    except requests.RequestException as e:
+        return jsonify(error=f"PubMed unavailable: {e}"), 502
+
+
+@app.get("/api/search-who")
+def search_who():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify(error="'q' is required"), 400
+    passages = get_who_retriever().search(q, top_k=int(request.args.get("n", 5)))
+    return {"passages": passages}
+
+
+@app.get("/api/llm/providers")
+def list_llm_providers():
+    return {"providers": get_provider_manager().list_providers()}
+
+
+@app.post("/api/generate")
+def generate_llm():
+    return _handle_llm_generate()
+
+
+@app.post("/api/generate/openai")
+def generate_openai():
+    return _handle_llm_generate(provider_override="openai")
+
+
+@app.post("/api/generate/gemini")
+def generate_gemini():
+    return _handle_llm_generate(provider_override="gemini")
+
+
+def _build_comparison_payload() -> dict:
+    questions_data = (
+        json.loads(LLM_QUESTIONS_PATH.read_text(encoding="utf-8"))
+        if LLM_QUESTIONS_PATH.exists()
+        else {"questions": []}
+    )
+    questions = questions_data.get("questions") or []
+
+    metrics_file = LLM_COMPARE_DIR / "comparison_metrics.json"
+    metrics = json.loads(metrics_file.read_text(encoding="utf-8")) if metrics_file.exists() else None
+
+    claim_file = LLM_COMPARE_DIR / "claim_verification_results.jsonl"
+    by_q_prov: dict[tuple[str, str], dict] = {}
+    if claim_file.exists():
+        for line in claim_file.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            by_q_prov[(str(row.get("question_id")), str(row.get("provider")))] = row
+
+    per_question = []
+    for q in questions:
+        qid = str(q["id"])
+        per_question.append(
+            {
+                "id": qid,
+                "category": q.get("category", ""),
+                "question": q.get("question", ""),
+                "openai": by_q_prov.get((qid, "openai")),
+                "gemini": by_q_prov.get((qid, "gemini")),
+            }
+        )
+
+    with _comparison_lock:
+        job_copy = dict(_comparison_job)
+
+    return {
+        "providers_config": get_provider_manager().list_providers(),
+        "metrics": metrics,
+        "per_question": per_question,
+        "has_saved_results": bool(metrics and any((r["openai"] or r["gemini"]) for r in per_question)),
+        "job": job_copy,
+    }
+
+
+def _execute_comparison_job(providers: list[str], force: bool = False) -> None:
+    from scripts.run_llm_benchmark import run_benchmark
+
+    def _set_job(**updates):
+        with _comparison_lock:
+            _comparison_job.update(updates)
+
+    try:
+        _set_job(
+            running=True,
+            phase="generating",
+            completed=0,
+            total=len(providers) * 20,
+            message="Generating answers from GPT and Gemini...",
+            error=None,
+            started_at=datetime.now(timezone.utc).isoformat(),
+            finished_at=None,
+        )
+        run_benchmark(
+            providers=providers,
+            questions_path=LLM_QUESTIONS_PATH,
+            out_dir=LLM_RESPONSES_PATH.parent,
+            force=force,
+            manager=get_provider_manager(),
+            progress_cb=lambda done, tot, msg: _set_job(completed=done, total=tot, message=msg),
+        )
+        _set_job(
+            phase="verifying",
+            completed=0,
+            total=len(providers) * 20,
+            message="Verifying claims against PubMed & WHO evidence...",
+        )
+        verify_and_compare_llm_answers(
+            questions_path=LLM_QUESTIONS_PATH,
+            responses_path=LLM_RESPONSES_PATH,
+            out_dir=LLM_COMPARE_DIR,
+            pubmed_fn=pubmed_search,
+            who_retriever=get_who_retriever(),
+            nli_loader=load_nli,
+            progress_cb=lambda done, tot, msg: _set_job(completed=done, total=tot, message=msg),
+        )
+        _set_job(
+            running=False,
+            phase="done",
+            message="Benchmark generation and verification complete.",
+            finished_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception as exc:
+        _set_job(
+            running=False,
+            phase="error",
+            error=str(exc),
+            message=f"Comparison run failed: {exc}",
+            finished_at=datetime.now(timezone.utc).isoformat(),
+        )
+
+
+@app.get("/api/llm/comparison")
+def get_llm_comparison():
+    return _build_comparison_payload()
+
+
+@app.get("/api/llm/comparison/status")
+def get_llm_comparison_status():
+    with _comparison_lock:
+        return {"job": dict(_comparison_job)}
+
+
+@app.post("/api/llm/comparison/run")
+def run_llm_comparison():
+    with _comparison_lock:
+        if _comparison_job["running"]:
+            return jsonify(error="A benchmark comparison job is already running.", job=dict(_comparison_job)), 409
+
+    d = request.get_json(silent=True) or {}
+    providers = d.get("providers") or ["openai", "gemini"]
+    if not isinstance(providers, list) or not all(p in {"openai", "gemini"} for p in providers):
+        return jsonify(error="'providers' must be a list containing 'openai' and/or 'gemini'"), 400
+    force = bool(d.get("force", False))
+    run_sync = bool(d.get("sync", False))
+
+    if run_sync:
+        _execute_comparison_job(providers=providers, force=force)
+        return _build_comparison_payload()
+
+    thread = threading.Thread(target=_execute_comparison_job, args=(providers, force), daemon=True)
+    thread.start()
+    return jsonify(started=True, job=dict(_comparison_job)), 202
+
+
+@app.get("/api/llm/comparison/report")
+def download_llm_comparison_report():
+    fmt = request.args.get("format", "md").strip().lower()
+    if fmt == "json":
+        target = LLM_COMPARE_DIR / "comparison_metrics.json"
+        mime, filename = "application/json", "medverify_llm_comparison_metrics.json"
+    else:
+        target = LLM_COMPARE_DIR / "llm_comparison_report.md"
+        mime, filename = "text/markdown", "medverify_llm_comparison_report.md"
+
+    if not target.exists():
+        return jsonify(error="Comparison report not generated yet."), 404
+    return Response(
+        target.read_text(encoding="utf-8"),
+        mimetype=mime,
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+def get_translator():
+    return HindiTranslator(provider_manager=get_provider_manager())
+
+
+@app.post("/api/verify")
+def verify():
+    d = request.get_json(silent=True) or {}
+    q, ans = d.get("question", "").strip(), d.get("answer", "").strip()
+    if not q or not ans:
+        return jsonify(error="'question' and 'answer' are required"), 400
+    payload, err = _run_verification_pipeline(q, ans)
+    if err is not None:
+        err_body, status_code = err
+        return jsonify(err_body), status_code
+    return payload
+
+
+@app.post("/api/translate")
+def translate_text():
+    d = request.get_json(silent=True) or {}
+    text = (d.get("text") or "").strip()
+    source_lang = (d.get("source_lang") or "hi").strip().lower()
+    target_lang = (d.get("target_lang") or "en").strip().lower()
+    if not text:
+        return jsonify(error="'text' is required"), 400
+    try:
+        translated = get_translator().translate(text, source_lang=source_lang, target_lang=target_lang)
+    except TranslationError as e:
+        return jsonify(error=str(e)), 503
+    if source_lang == "hi" and target_lang == "en":
+        integrity_ok, issues = validate_translation_integrity(text, translated)
+    else:
+        integrity_ok, issues = True, []
+    return {
+        "original_text": text,
+        "translated_text": translated,
+        "source_lang": source_lang,
+        "target_lang": target_lang,
+        "integrity_ok": integrity_ok,
+        "issues": issues,
+    }
+
+
+@app.post("/api/hindi/verify")
+def verify_hindi():
+    d = request.get_json(silent=True) or {}
+    question = (d.get("question") or "").strip()
+    answer = (d.get("answer") or "").strip() or None
+    provider = (d.get("provider") or "").strip().lower() or None
+    model = (d.get("model") or "").strip() or None
+    if not question:
+        return jsonify(error="'question' is required"), 400
+    try:
+        return verify_hindi_medical_query(
+            question_hi=question,
+            answer_hi=answer,
+            provider_name=provider,
+            model=model,
+            translator=get_translator(),
+            provider_manager=get_provider_manager(),
+            pubmed_fn=pubmed_search,
+            who_retriever=get_who_retriever(),
+            nli_loader=load_nli,
+        )
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    except TranslationError as e:
+        return jsonify(error=str(e)), 503
+    except LLMError as e:
+        return jsonify(
+            error=str(e),
+            provider=getattr(e, "provider", provider),
+            model=getattr(e, "model", model),
+            error_type=getattr(e, "error_type", None),
+            error_code=getattr(e, "error_code", None),
+            corrective_action=getattr(e, "corrective_action", None),
+        ), e.status_code
+    except requests.RequestException as e:
+        return jsonify(error=f"Upstream evidence request failed: {e}"), 502
+
+
+if __name__ == "__main__":
+    app.run(port=int(os.getenv("PORT", 5000)), debug=True)

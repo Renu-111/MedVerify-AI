@@ -1,0 +1,23 @@
+# Environment secrets (keep out of version control)
+.env
+.env.*
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Python & Node artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+frontend/node_modules/
+frontend/dist/
+
+# Large model and dataset files
+/datasets/
+/models/

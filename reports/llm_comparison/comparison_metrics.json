@@ -1,0 +1,47 @@
+{
+  "evaluated_at": "2026-12-01T09:19:05.140005+00:00",
+  "questions_file": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\datasets\\llm_comparison\\medical_questions.json",
+  "responses_file": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\datasets\\llm_comparison\\raw_responses.jsonl",
+  "benchmark_question_count": 20,
+  "nli_model_resolved": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\models\\nli-deberta-v3-small-medverify",
+  "providers": {
+    "gemini": {
+      "models_observed": [],
+      "questions_total": 20,
+      "questions_answered_ok": 0,
+      "questions_failed": 20,
+      "questions_verified": 0,
+      "verification_errors": 20,
+      "total_claims": 0,
+      "supported_claims": 0,
+      "contradicted_claims": 0,
+      "unsupported_claims": 0,
+      "supported_pct": 0.0,
+      "contradicted_pct": 0.0,
+      "unsupported_pct": 0.0,
+      "avg_response_time_ms": null
+    },
+    "openai": {
+      "models_observed": [],
+      "questions_total": 20,
+      "questions_answered_ok": 0,
+      "questions_failed": 20,
+      "questions_verified": 0,
+      "verification_errors": 20,
+      "total_claims": 0,
+      "supported_claims": 0,
+      "contradicted_claims": 0,
+      "unsupported_claims": 0,
+      "supported_pct": 0.0,
+      "contradicted_pct": 0.0,
+      "unsupported_pct": 0.0,
+      "avg_response_time_ms": null
+    }
+  },
+  "status_note": "",
+  "output_files": {
+    "claim_results": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\llm_comparison\\claim_verification_results.jsonl",
+    "comparison_metrics": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\llm_comparison\\comparison_metrics.json",
+    "comparison_report": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\llm_comparison\\llm_comparison_report.md"
+  }
+}

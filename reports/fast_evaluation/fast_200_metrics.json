@@ -1,0 +1,376 @@
+{
+  "evaluation_scope": "PRELIMINARY 200-RECORD TEST SAMPLE (100 paired questions from MedHallu pqa_labeled, seed=42)",
+  "evaluated_at": "2026-12-01T07:19:31.453646+00:00",
+  "elapsed_seconds": 325.0,
+  "sample_stats": {
+    "total_records": 200,
+    "ground_truth_count": 100,
+    "hallucinated_count": 100,
+    "difficulty_counts": {
+      "easy": 54,
+      "medium": 64,
+      "hard": 82
+    },
+    "category_counts": {
+      "Incomplete Information": 48,
+      "Misinterpretation of #Question#": 152
+    }
+  },
+  "zero_shot_single_strict": {
+    "count": 200,
+    "accuracy": 0.515,
+    "precision": 0.5076,
+    "recall": 1.0,
+    "f1": 0.6734,
+    "macro_f1": 0.3658,
+    "per_class": {
+      "grounded": {
+        "precision": 1.0,
+        "recall": 0.03,
+        "f1": 0.0583,
+        "support": 100
+      },
+      "hallucinated": {
+        "precision": 0.5076,
+        "recall": 1.0,
+        "f1": 0.6734,
+        "support": 100
+      }
+    },
+    "confusion_matrix": [
+      [
+        3,
+        97
+      ],
+      [
+        0,
+        100
+      ]
+    ],
+    "tn": 3,
+    "fp": 97,
+    "fn": 0,
+    "tp": 100
+  },
+  "fine_tuned_single_strict": {
+    "count": 200,
+    "accuracy": 0.525,
+    "precision": 0.5128,
+    "recall": 1.0,
+    "f1": 0.678,
+    "macro_f1": 0.3866,
+    "per_class": {
+      "grounded": {
+        "precision": 1.0,
+        "recall": 0.05,
+        "f1": 0.0952,
+        "support": 100
+      },
+      "hallucinated": {
+        "precision": 0.5128,
+        "recall": 1.0,
+        "f1": 0.678,
+        "support": 100
+      }
+    },
+    "confusion_matrix": [
+      [
+        5,
+        95
+      ],
+      [
+        0,
+        100
+      ]
+    ],
+    "tn": 5,
+    "fp": 95,
+    "fn": 0,
+    "tp": 100
+  },
+  "zero_shot_val_tuned_rule": {
+    "count": 200,
+    "accuracy": 0.49,
+    "precision": 0.4762,
+    "recall": 0.2,
+    "f1": 0.2817,
+    "macro_f1": 0.4432,
+    "per_class": {
+      "grounded": {
+        "precision": 0.4937,
+        "recall": 0.78,
+        "f1": 0.6047,
+        "support": 100
+      },
+      "hallucinated": {
+        "precision": 0.4762,
+        "recall": 0.2,
+        "f1": 0.2817,
+        "support": 100
+      }
+    },
+    "confusion_matrix": [
+      [
+        78,
+        22
+      ],
+      [
+        80,
+        20
+      ]
+    ],
+    "tn": 78,
+    "fp": 22,
+    "fn": 80,
+    "tp": 20
+  },
+  "fine_tuned_val_tuned_rule": {
+    "count": 200,
+    "accuracy": 0.66,
+    "precision": 0.7286,
+    "recall": 0.51,
+    "f1": 0.6,
+    "macro_f1": 0.6522,
+    "per_class": {
+      "grounded": {
+        "precision": 0.6231,
+        "recall": 0.81,
+        "f1": 0.7043,
+        "support": 100
+      },
+      "hallucinated": {
+        "precision": 0.7286,
+        "recall": 0.51,
+        "f1": 0.6,
+        "support": 100
+      }
+    },
+    "confusion_matrix": [
+      [
+        81,
+        19
+      ],
+      [
+        49,
+        51
+      ]
+    ],
+    "tn": 81,
+    "fp": 19,
+    "fn": 49,
+    "tp": 51
+  },
+  "fine_tuned_by_difficulty": {
+    "easy": {
+      "count": 54,
+      "accuracy": 0.5741,
+      "precision": 0.6111,
+      "recall": 0.4074,
+      "f1": 0.4889,
+      "macro_f1": 0.5619,
+      "per_class": {
+        "grounded": {
+          "precision": 0.5556,
+          "recall": 0.7407,
+          "f1": 0.6349,
+          "support": 27
+        },
+        "hallucinated": {
+          "precision": 0.6111,
+          "recall": 0.4074,
+          "f1": 0.4889,
+          "support": 27
+        }
+      },
+      "confusion_matrix": [
+        [
+          20,
+          7
+        ],
+        [
+          16,
+          11
+        ]
+      ],
+      "tn": 20,
+      "fp": 7,
+      "fn": 16,
+      "tp": 11,
+      "claim_label_counts": {
+        "SUPPORTED": 18,
+        "CONTRADICTED": 18,
+        "UNSUPPORTED": 54
+      }
+    },
+    "hard": {
+      "count": 82,
+      "accuracy": 0.6829,
+      "precision": 0.8,
+      "recall": 0.4878,
+      "f1": 0.6061,
+      "macro_f1": 0.6704,
+      "per_class": {
+        "grounded": {
+          "precision": 0.6316,
+          "recall": 0.878,
+          "f1": 0.7347,
+          "support": 41
+        },
+        "hallucinated": {
+          "precision": 0.8,
+          "recall": 0.4878,
+          "f1": 0.6061,
+          "support": 41
+        }
+      },
+      "confusion_matrix": [
+        [
+          36,
+          5
+        ],
+        [
+          21,
+          20
+        ]
+      ],
+      "tn": 36,
+      "fp": 5,
+      "fn": 21,
+      "tp": 20,
+      "claim_label_counts": {
+        "SUPPORTED": 28,
+        "UNSUPPORTED": 73,
+        "CONTRADICTED": 27
+      }
+    },
+    "medium": {
+      "count": 64,
+      "accuracy": 0.7031,
+      "precision": 0.7407,
+      "recall": 0.625,
+      "f1": 0.678,
+      "macro_f1": 0.7013,
+      "per_class": {
+        "grounded": {
+          "precision": 0.6757,
+          "recall": 0.7812,
+          "f1": 0.7246,
+          "support": 32
+        },
+        "hallucinated": {
+          "precision": 0.7407,
+          "recall": 0.625,
+          "f1": 0.678,
+          "support": 32
+        }
+      },
+      "confusion_matrix": [
+        [
+          25,
+          7
+        ],
+        [
+          12,
+          20
+        ]
+      ],
+      "tn": 25,
+      "fp": 7,
+      "fn": 12,
+      "tp": 20,
+      "claim_label_counts": {
+        "UNSUPPORTED": 59,
+        "CONTRADICTED": 28,
+        "SUPPORTED": 18
+      }
+    }
+  },
+  "fine_tuned_by_category_hallucinated_only": {
+    "Incomplete Information": {
+      "count": 24,
+      "accuracy": 0.4583,
+      "precision": 1.0,
+      "recall": 0.4583,
+      "f1": 0.6286,
+      "macro_f1": 0.3143,
+      "per_class": {
+        "grounded": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "hallucinated": {
+          "precision": 1.0,
+          "recall": 0.4583,
+          "f1": 0.6286,
+          "support": 24
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          13,
+          11
+        ]
+      ],
+      "tn": 0,
+      "fp": 0,
+      "fn": 13,
+      "tp": 11,
+      "claim_label_counts": {
+        "CONTRADICTED": 11,
+        "UNSUPPORTED": 17,
+        "SUPPORTED": 2
+      },
+      "detection_rate_recall": 0.4583
+    },
+    "Misinterpretation of #Question#": {
+      "count": 76,
+      "accuracy": 0.5263,
+      "precision": 1.0,
+      "recall": 0.5263,
+      "f1": 0.6897,
+      "macro_f1": 0.3448,
+      "per_class": {
+        "grounded": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "hallucinated": {
+          "precision": 1.0,
+          "recall": 0.5263,
+          "f1": 0.6897,
+          "support": 76
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          36,
+          40
+        ]
+      ],
+      "tn": 0,
+      "fp": 0,
+      "fn": 36,
+      "tp": 40,
+      "claim_label_counts": {
+        "CONTRADICTED": 43,
+        "SUPPORTED": 11,
+        "UNSUPPORTED": 42
+      },
+      "detection_rate_recall": 0.5263
+    }
+  },
+  "plot_path": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\fast_evaluation\\fast_200_comparison.png",
+  "predictions_file": "C:\\Users\\Renuka\\Desktop\\MedVerify-AI\\reports\\fast_evaluation\\fast_200_predictions.jsonl"
+}
