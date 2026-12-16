@@ -100,7 +100,7 @@ npm run dev
 
 - Copy `backend/.env.example` to `backend/.env` (`.env` files are excluded via `.gitignore`).
 - Set `OPENAI_API_KEY` and/or `GEMINI_API_KEY` in `backend/.env` or your shell environment.
-- Optional model & reliability settings: `OPENAI_MODEL` (default `gpt-4o-mini`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `LLM_TIMEOUT_SECONDS` (default `30`), `LLM_MAX_RETRIES` (default `2`).
+- Optional model & reliability settings: `OPENAI_MODEL` (default `gpt-4o-mini`), `GEMINI_MODEL` (default `gemini-flash-latest`; `gemini-2.5-flash` has been retired by Google), `LLM_TIMEOUT_SECONDS` (default `30`), `LLM_MAX_RETRIES` (default `2`).
 - Hindi translation settings: `TRANSLATION_PROVIDER` (`auto` by default, or `openai`, `gemini`, `libretranslate`) and optional `LIBRETRANSLATE_URL` (used when `TRANSLATION_PROVIDER` is `libretranslate` or as fallback when LLM keys are not configured).
 
 ## API Endpoints
@@ -140,5 +140,5 @@ npm run dev
 
 ## Notes
 
-- Without `transformers` / `sentence-transformers` installed, the backend automatically uses `scikit-learn` TF-IDF + lexical/negation scoring (reported as `method: "lexical"` on each claim card).
+- Without `sentence-transformers`, evidence ranking falls back to `scikit-learn` TF-IDF. Without `transformers` + `torch`, there is NO verification model: every claim is returned as `UNSUPPORTED` with `method: "nli_unavailable"` (a deliberate safety guard). Install the full `requirements.txt` for real results.
 - MedVerify AI is a research/hackathon prototype and does not provide medical advice.

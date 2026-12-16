@@ -32,7 +32,10 @@ try:
 except ImportError:
     pass
 
-from backend.llm_providers import (
+# Import as `llm_providers` (backend/ is on sys.path), exactly like backend/app.py does. Importing it
+# as `backend.llm_providers` created a second copy of the error classes, so `except LLMError` missed
+# errors raised by the server's provider manager and one provider's billing error crashed the run.
+from llm_providers import (  # noqa: E402
     LLMBillingQuotaError,
     LLMConfigurationError,
     LLMError,

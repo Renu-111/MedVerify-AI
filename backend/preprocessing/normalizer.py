@@ -140,6 +140,28 @@ def normalize_text_list(items: Iterable[object], deduplicate: bool = True) -> li
     return list(dict.fromkeys(out)) if deduplicate else out
 
 
+_MD_BULLET_RE = re.compile(r"^\s*(?:[\-\*•+]+\s+|\d+[\.\)]\s+)")
+_MD_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+")
+_MD_WHOLE_BOLD_RE = re.compile(r"^(\*\*|__)[^*_]+\1:?$")
+_MD_LEAD_LABEL_RE = re.compile(r"^(\*\*|__)([^*_]{1,80}?):?\1:?\s+")
+_MD_EMPHASIS_RE = re.compile(r"(\*\*|__|(?<!\w)\*(?!\s)|(?<!\s)\*(?!\w)|`)")
+
+
+def _strip_markdown_line(line: str) -> str:
+    """Remove Markdown formatting from one line; return '' for headings and lead-in lines."""
+    line = line.strip()
+    if not line or _MD_HEADING_RE.match(line):
+        return ""
+    line = _MD_BULLET_RE.sub("", line).strip()
+    if _MD_WHOLE_BOLD_RE.match(line):  # "**Severe Dengue Treatment**" is a heading, not a claim
+        return ""
+    line = _MD_LEAD_LABEL_RE.sub("", line)  # "**Hydration:** Patients must..." -> "Patients must..."
+    line = _MD_EMPHASIS_RE.sub("", line).strip()
+    if line.endswith(":") and len(line.split()) <= 6:  # "In-hospital treatment includes:"
+        return ""
+    return line
+
+
 def segment_sentences(text: str, min_words: int = 3) -> list[str]:
     """Segment normalized medical text into sentences/claims without stop-word removal."""
     norm = normalize_medical_text(text)
@@ -147,15 +169,24 @@ def segment_sentences(text: str, min_words: int = 3) -> list[str]:
         return []
 
     nlp = _get_sentencizer()
-    if nlp:
-        raw_sents = [sent.text for sent in nlp(norm).sents]
-    else:
-        raw_sents = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])|\n+", norm)
+    raw_sents: list[str] = []
+    # Split line by line first: LLM answers use Markdown headings/bullets, and spaCy does not
+    # treat a newline as a sentence boundary, so headings used to be glued onto the next claim.
+    for line in norm.splitlines():
+        line = _strip_markdown_line(line)
+        if not line:
+            continue
+        if nlp:
+            raw_sents.extend(sent.text for sent in nlp(line).sents)
+        else:
+            raw_sents.extend(re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", line))
 
     out: list[str] = []
     for sent in raw_sents:
         # Strip list-item prefixes (e.g. "1. ", "2) ", "- ", "* ") without stripping clinical numbers like "100 patients".
         cleaned = re.sub(r"^(?:[\-\*\u2022]+\s+|\d+[\.\)]\s+)", "", sent).strip()
+        if cleaned.endswith(":"):  # lead-in to a list ("Treatment includes:"), not a claim
+            continue
         if len(cleaned.split()) >= min_words:
             out.append(cleaned)
     return out

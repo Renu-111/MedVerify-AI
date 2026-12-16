@@ -134,7 +134,7 @@ export default function App() {
   const [page, setPage] = useState("verify");
   const [langMode, setLangMode] = useState("en");
   const [form, setForm] = useState({ question: "", answer: "" });
-  const [hindiForm, setHindiForm] = useState({ question: "", answer: "", provider: "openai" });
+  const [hindiForm, setHindiForm] = useState({ question: "", answer: "", provider: "gemini" });
   const [data, setData] = useState(null);
   const [hindiData, setHindiData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -184,7 +184,7 @@ export default function App() {
       <nav>
         <strong className="brand">MedVerify AI</strong>
         <button className={page === "verify" ? "on" : ""} onClick={() => setPage("verify")}>Verify an answer</button>
-        <button className={page === "compare" ? "on" : ""} onClick={() => setPage("compare")}>LLM Comparison</button>
+        <button className={page === "compare" ? "on" : ""} onClick={() => setPage("compare")}>Model Comparison</button>
         <button className={page === "about" ? "on" : ""} onClick={() => setPage("about")}>How it works</button>
       </nav>
       <main>
@@ -262,7 +262,6 @@ export default function App() {
                     value={hindiForm.provider}
                     onChange={(e) => setHindiForm({ ...hindiForm, provider: e.target.value })}
                   >
-                    <option value="openai">OpenAI GPT</option>
                     <option value="gemini">Google Gemini</option>
                   </select>
                 </label>

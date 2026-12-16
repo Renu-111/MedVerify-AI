@@ -87,3 +87,11 @@ input,textarea,select{font:inherit;padding:10px 12px;border:1px solid var(--line
 .flag-ok{margin:8px 0;color:var(--ok)}
 @media(max-width:760px){.cmp-grid,.cmp-charts,.detail-split,.summary.four,.hi-claim-pair{grid-template-columns:1fr}}
 @media(max-width:560px){.summary{grid-template-columns:1fr}.cmp-kpis{grid-template-columns:1fr}}
+/* Gemini model comparison */
+.cmp-card.best{border-top-color:var(--ok);box-shadow:0 0 0 1px var(--ok)}
+.bar-row{grid-template-columns:110px 1fr 64px}
+.bar-who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-fill.m1{opacity:.75}.bar-fill.m2{opacity:.5}
+.model-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 4px}
+.chip{font-size:.82rem;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--card);border:1px solid var(--brand);color:var(--brand)}
+@media(max-width:760px){.cmp-grid,.detail-split{grid-template-columns:1fr !important}}
