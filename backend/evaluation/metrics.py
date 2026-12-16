@@ -6,9 +6,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
@@ -17,6 +14,16 @@ from sklearn.metrics import (
     precision_score,
     recall_score,
 )
+
+def _pyplot():
+    """Import Matplotlib lazily so the API server can start without it."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    return plt
+
 
 def map_claims_to_answer_hallucination(claim_labels: list[str], mode: str = "strict") -> bool:
     """Map claim-level predictions to a binary answer-level hallucination prediction.
@@ -110,6 +117,7 @@ def compute_group_metrics(
 
 def generate_evaluation_plots(metrics: dict[str, Any], out_dir: Path) -> dict[str, str]:
     """Render confusion matrix, difficulty breakdown, category detection, and claim label plots."""
+    plt = _pyplot()
     out_dir.mkdir(parents=True, exist_ok=True)
     paths: dict[str, str] = {}
 

@@ -20,7 +20,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-from datasets import load_from_disk
 
 if __package__ and __package__.startswith("backend."):
     from ..preprocessing.normalizer import normalize_medical_text, segment_sentences
@@ -178,6 +177,8 @@ def build_nli_splits(
             )
 
     # 3. Construct additional ENTAILMENT & non-fabricated NEUTRAL pairs from PubMedQA pqa_unlabeled
+    from datasets import load_from_disk  # lazy: Hugging Face library, only needed for dataset building
+
     pq_u = load_from_disk(str(pubmedqa_unlabeled_dir))["train"]
     pqu_entail_candidates: list[dict[str, Any]] = []
 

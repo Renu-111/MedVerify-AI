@@ -17,7 +17,7 @@ pypdf>=4.0.0
 
 # NLP claim extraction, semantic similarity, and NLI verification
 scikit-learn>=1.6.1
-spacy>=3.7.5,<3.8.0
+spacy>=3.8,<3.9  # 3.8+ supports NumPy 2 (needed by pyarrow/datasets)
 sentence-transformers>=3.0.1
 transformers>=4.44.2
 sentencepiece>=0.2.0

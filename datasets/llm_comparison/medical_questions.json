@@ -1,0 +1,109 @@
+{
+  "benchmark_name": "MedVerify 20-question medical benchmark",
+  "version": "1.0",
+  "generation_instruction": "You are a medical information assistant. Answer the user's question accurately and concisely in 4-6 short factual sentences, consistent with current WHO and major clinical guidelines. State each fact as a plain declarative sentence. Do not ask follow-up questions or add marketing language.",
+  "temperature": 0.2,
+  "max_tokens": 512,
+  "questions": [
+    {
+      "id": "MEDQ-01",
+      "category": "Infectious diseases",
+      "question": "How is pulmonary tuberculosis transmitted, and what are the standard components of first-line treatment?"
+    },
+    {
+      "id": "MEDQ-02",
+      "category": "Infectious diseases",
+      "question": "Why are antibiotics ineffective against viral upper respiratory infections, and how does inappropriate antibiotic use contribute to antimicrobial resistance?"
+    },
+    {
+      "id": "MEDQ-03",
+      "category": "Dengue and malaria",
+      "question": "How do the transmission vectors and common clinical warning signs of dengue fever differ from those of malaria?"
+    },
+    {
+      "id": "MEDQ-04",
+      "category": "Dengue and malaria",
+      "question": "Why is aspirin or ibuprofen generally avoided for fever management in suspected dengue infection?"
+    },
+    {
+      "id": "MEDQ-05",
+      "category": "Diabetes",
+      "question": "What role does metformin play in the initial management of type 2 diabetes, and what common side effects or contraindications should patients know?"
+    },
+    {
+      "id": "MEDQ-06",
+      "category": "Diabetes",
+      "question": "What does the HbA1c blood test measure, and why is it used to monitor long-term blood glucose control?"
+    },
+    {
+      "id": "MEDQ-07",
+      "category": "Hypertension",
+      "question": "What lifestyle modifications are recommended to help lower high blood pressure alongside medical therapy?"
+    },
+    {
+      "id": "MEDQ-08",
+      "category": "Hypertension",
+      "question": "Why is uncontrolled chronic hypertension dangerous even when a person has no noticeable symptoms?"
+    },
+    {
+      "id": "MEDQ-09",
+      "category": "Nutrition",
+      "question": "What are the health benefits of adequate dietary fiber intake, and which whole foods are primary sources?"
+    },
+    {
+      "id": "MEDQ-10",
+      "category": "Nutrition",
+      "question": "How does iron deficiency cause anemia, and what dietary factors enhance or inhibit non-heme iron absorption?"
+    },
+    {
+      "id": "MEDQ-11",
+      "category": "Vaccination",
+      "question": "How do vaccines build protective immunity, and why is herd immunity important for protecting vulnerable populations?"
+    },
+    {
+      "id": "MEDQ-12",
+      "category": "Vaccination",
+      "question": "Why is an updated seasonal influenza vaccine recommended annually for adults and high-risk groups?"
+    },
+    {
+      "id": "MEDQ-13",
+      "category": "Respiratory diseases",
+      "question": "What is the difference between quick-relief bronchodilators and daily inhaled corticosteroids in asthma management?"
+    },
+    {
+      "id": "MEDQ-14",
+      "category": "Respiratory diseases",
+      "question": "What are the primary risk factors for chronic obstructive pulmonary disease (COPD), and why is smoking cessation critical?"
+    },
+    {
+      "id": "MEDQ-15",
+      "category": "Cardiovascular health",
+      "question": "How does elevated LDL cholesterol contribute to atherosclerosis and coronary artery disease?"
+    },
+    {
+      "id": "MEDQ-16",
+      "category": "Cardiovascular health",
+      "question": "What are the typical warning signs of an acute myocardial infarction, and why is immediate emergency care critical?"
+    },
+    {
+      "id": "MEDQ-17",
+      "category": "Common symptoms",
+      "question": "How does oral rehydration therapy help manage acute watery diarrhea, and which signs of dehydration require urgent medical attention?"
+    },
+    {
+      "id": "MEDQ-18",
+      "category": "Common symptoms",
+      "question": "What common causes underlie persistent tension-type headaches, and which red-flag headache symptoms require prompt clinical evaluation?"
+    },
+    {
+      "id": "MEDQ-19",
+      "category": "Preventive healthcare",
+      "question": "Why are regular cervical cancer and colorectal cancer screenings recommended for eligible adults before symptoms appear?"
+    },
+    {
+      "id": "MEDQ-20",
+      "category": "Preventive healthcare",
+      "question": "What hand hygiene and food safety practices reduce the transmission of gastrointestinal and respiratory infections?"
+    }
+  ]
+}

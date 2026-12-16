@@ -9,6 +9,7 @@ from typing import Any
 from .base import (
     DEFAULT_SYSTEM_PROMPT,
     LLMConfigurationError,
+    LLMError,
     LLMProviderError,
     env_float,
     env_int,
@@ -16,7 +17,7 @@ from .base import (
 )
 
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
 
 
 class GeminiProvider:
@@ -74,16 +75,36 @@ class GeminiProvider:
                 "maxOutputTokens": max_tokens,
             },
         }
+        # Newer Gemini models "think" before answering, and thinking tokens count against
+        # maxOutputTokens, which truncated answers mid-sentence. Default budget 0 = no thinking.
+        # Set GEMINI_THINKING_BUDGET to a number to allow some, or to "off" to omit the setting.
+        thinking_budget = os.getenv("GEMINI_THINKING_BUDGET", "0").strip().lower()
+        if thinking_budget not in {"", "off", "none"}:
+            payload["generationConfig"]["thinkingConfig"] = {"thinkingBudget": int(thinking_budget)}
 
         t0 = time.perf_counter()
-        data = post_json_with_retries(
-            url=url,
-            headers=headers,
-            payload=payload,
-            provider_label="Gemini",
-            timeout=self.timeout,
-            max_retries=self.max_retries,
-        )
+        try:
+            data = post_json_with_retries(
+                url=url,
+                headers=headers,
+                payload=payload,
+                provider_label="Gemini",
+                timeout=self.timeout,
+                max_retries=self.max_retries,
+            )
+        except LLMError as exc:
+            # Some models (e.g. flash-lite) reject thinkingConfig with HTTP 400: retry once without it.
+            if exc.http_status != 400 or "thinkingConfig" not in payload["generationConfig"]:
+                raise
+            del payload["generationConfig"]["thinkingConfig"]
+            data = post_json_with_retries(
+                url=url,
+                headers=headers,
+                payload=payload,
+                provider_label="Gemini",
+                timeout=self.timeout,
+                max_retries=self.max_retries,
+            )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         candidates = data.get("candidates") or []

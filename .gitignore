@@ -19,5 +19,8 @@ frontend/node_modules/
 frontend/dist/
 
 # Large model and dataset files
-/datasets/
+/datasets/*
+!/datasets/llm_comparison/
+/datasets/llm_comparison/*
+!/datasets/llm_comparison/medical_questions.json
 /models/

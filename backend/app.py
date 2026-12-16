@@ -30,6 +30,7 @@ except ImportError:
 from claim_extraction import split_claims
 from evaluation.llm_comparison import verify_and_compare_llm_answers
 from evidence_retrieval import WHOGuidelineRetriever, best_sentences, keywords, pubmed_search
+from evidence_retrieval.pubmed import pubmed_search_for_claim
 from llm_providers import LLMError, ProviderManager
 from translation import (
     HindiTranslator,
@@ -90,7 +91,7 @@ def _run_verification_pipeline(question: str, answer: str) -> tuple[dict | None,
     results = []
     try:
         for c in claims:
-            arts = pubmed_search(f"{keywords(question, 5)} {keywords(c, 8)}", 5)
+            arts = pubmed_search_for_claim(question, c, 5, search_fn=pubmed_search)
             who_passages = who_retriever.search(f"{question} {c}", top_k=2)
             results.append({"claim": c, **verify_claim(c, arts, who_passages=who_passages)})
     except requests.RequestException as e:
@@ -347,6 +348,125 @@ def download_llm_comparison_report():
         mimetype=mime,
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+# ---------------------------------------------------------------------------------------------
+# Gemini model comparison: several Gemini models answer the same 20 questions; every answer is
+# verified by the same pipeline. Used by the website's comparison page (no OpenAI key needed).
+# ---------------------------------------------------------------------------------------------
+GEMINI_COMPARE_DIR = PROJECT_ROOT / "reports" / "gemini_model_comparison"
+GEMINI_DEFAULT_MODELS = ["gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest"]
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    rows = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    return rows
+
+
+def _build_gemini_models_payload() -> dict:
+    questions_data = (
+        json.loads(LLM_QUESTIONS_PATH.read_text(encoding="utf-8")) if LLM_QUESTIONS_PATH.exists() else {}
+    )
+    metrics_file = GEMINI_COMPARE_DIR / "comparison_metrics.json"
+    metrics = json.loads(metrics_file.read_text(encoding="utf-8")) if metrics_file.exists() else None
+    models = (metrics or {}).get("models_compared") or GEMINI_DEFAULT_MODELS
+
+    by_q_model = {
+        (str(r.get("question_id")), str(r.get("provider"))): r
+        for r in _read_jsonl(GEMINI_COMPARE_DIR / "claim_verification_results.jsonl")
+    }
+    per_question = [
+        {
+            "id": str(q["id"]),
+            "category": q.get("category", ""),
+            "question": q.get("question", ""),
+            "results": {m: by_q_model.get((str(q["id"]), m)) for m in models},
+        }
+        for q in questions_data.get("questions") or []
+    ]
+    gemini_cfg = next((p for p in get_provider_manager().list_providers() if p["provider"] == "gemini"), {})
+    with _comparison_lock:
+        job_copy = dict(_comparison_job)
+    return {
+        "models": [
+            {
+                "key": m,
+                "model_version": ", ".join(((metrics or {}).get("providers", {}).get(m) or {}).get("models_observed") or []) or m,
+            }
+            for m in models
+        ],
+        "gemini_configured": bool(gemini_cfg.get("configured")),
+        "metrics": metrics,
+        "per_question": per_question,
+        "has_saved_results": bool(metrics and by_q_model),
+        "job": job_copy,
+    }
+
+
+def _execute_gemini_models_job(models: list[str], force: bool = False) -> None:
+    from scripts.compare_gemini_models import generate as gm_generate
+    from scripts.compare_gemini_models import verify as gm_verify
+
+    def _set_job(**updates):
+        with _comparison_lock:
+            _comparison_job.update(updates)
+
+    progress = lambda done, tot, msg: _set_job(completed=done, total=tot, message=msg)  # noqa: E731
+    try:
+        _set_job(
+            running=True, phase="generating", completed=0, total=len(models) * 20, error=None,
+            message=f"Generating answers from {len(models)} Gemini models...",
+            started_at=datetime.now(timezone.utc).isoformat(), finished_at=None,
+        )
+        gm_generate(models, force, progress_cb=progress)
+        _set_job(phase="verifying", completed=0, total=len(models) * 20,
+                 message="Verifying claims against PubMed & WHO evidence...")
+        gm_verify(models, progress_cb=progress, who_retriever=get_who_retriever(),
+                  pubmed_fn=pubmed_search, nli_loader=load_nli)
+        _set_job(running=False, phase="done", message="Gemini model comparison complete.",
+                 finished_at=datetime.now(timezone.utc).isoformat())
+    except Exception as exc:
+        _set_job(running=False, phase="error", error=str(exc), message=f"Comparison run failed: {exc}",
+                 finished_at=datetime.now(timezone.utc).isoformat())
+
+
+@app.get("/api/llm/gemini-models")
+def get_gemini_models_comparison():
+    return _build_gemini_models_payload()
+
+
+@app.post("/api/llm/gemini-models/run")
+def run_gemini_models_comparison():
+    with _comparison_lock:
+        if _comparison_job["running"]:
+            return jsonify(error="A comparison job is already running.", job=dict(_comparison_job)), 409
+    d = request.get_json(silent=True) or {}
+    models = d.get("models") or GEMINI_DEFAULT_MODELS
+    if not isinstance(models, list) or not all(isinstance(m, str) and m.startswith("gemini") for m in models):
+        return jsonify(error="'models' must be a list of Gemini model names"), 400
+    force = bool(d.get("force", False))
+    threading.Thread(target=_execute_gemini_models_job, args=(models, force), daemon=True).start()
+    return jsonify(started=True, job=dict(_comparison_job)), 202
+
+
+@app.get("/api/llm/gemini-models/report")
+def download_gemini_models_report():
+    fmt = request.args.get("format", "md").strip().lower()
+    if fmt == "json":
+        target, mime, name = GEMINI_COMPARE_DIR / "comparison_metrics.json", "application/json", "medverify_gemini_models_metrics.json"
+    else:
+        target, mime, name = GEMINI_COMPARE_DIR / "llm_comparison_report.md", "text/markdown", "medverify_gemini_models_report.md"
+    if not target.exists():
+        return jsonify(error="Comparison report not generated yet."), 404
+    return Response(target.read_text(encoding="utf-8"), mimetype=mime,
+                    headers={"Content-Disposition": f"attachment; filename={name}"})
 
 
 def get_translator():

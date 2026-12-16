@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from .pubmed import keywords, pubmed_search
+from .pubmed import keywords, pubmed_search, pubmed_search_for_claim
 from .who_guidelines import WHOGuidelineRetriever
 
 
@@ -28,14 +28,12 @@ class EvidenceRetriever:
         who_k: int = 2,
     ) -> dict[str, Any]:
 
-        query = f"{keywords(question, 5)} {keywords(claim, 8)}".strip()
-
         # Retrieve PubMed evidence independently.
         pubmed_articles = []
         pubmed_error = None
 
         try:
-            pubmed_articles = self.pubmed_fn(query, pubmed_n) or []
+            pubmed_articles = pubmed_search_for_claim(question, claim, pubmed_n, search_fn=self.pubmed_fn)
         except Exception as exc:
             pubmed_error = str(exc)
             print(f"[WARNING] PubMed unavailable: {exc}")

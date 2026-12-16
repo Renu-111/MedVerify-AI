@@ -1,0 +1,74 @@
+{
+  "evaluated_at": "2026-12-16T15:35:46.060007+00:00",
+  "questions_file": "D:\\tandem\\MedVerify-AI\\datasets\\llm_comparison\\medical_questions.json",
+  "responses_file": "D:\\tandem\\MedVerify-AI\\datasets\\llm_comparison\\gemini_models\\raw_responses_by_model.jsonl",
+  "benchmark_question_count": 20,
+  "nli_model_resolved": "cross-encoder/nli-deberta-v3-small",
+  "providers": {
+    "gemini-flash-latest": {
+      "models_observed": [
+        "gemini-3.8-flash"
+      ],
+      "questions_total": 20,
+      "questions_answered_ok": 20,
+      "questions_failed": 0,
+      "questions_verified": 20,
+      "verification_errors": 0,
+      "total_claims": 100,
+      "supported_claims": 4,
+      "contradicted_claims": 7,
+      "unsupported_claims": 89,
+      "supported_pct": 4.0,
+      "contradicted_pct": 7.0,
+      "unsupported_pct": 89.0,
+      "avg_response_time_ms": 2942.75
+    },
+    "gemini-3-flash-preview": {
+      "models_observed": [
+        "gemini-3-flash-preview"
+      ],
+      "questions_total": 20,
+      "questions_answered_ok": 20,
+      "questions_failed": 0,
+      "questions_verified": 20,
+      "verification_errors": 0,
+      "total_claims": 120,
+      "supported_claims": 7,
+      "contradicted_claims": 2,
+      "unsupported_claims": 111,
+      "supported_pct": 5.83,
+      "contradicted_pct": 1.67,
+      "unsupported_pct": 92.5,
+      "avg_response_time_ms": 1901.31
+    },
+    "gemini-flash-lite-latest": {
+      "models_observed": [
+        "gemini-3.5-flash-lite"
+      ],
+      "questions_total": 20,
+      "questions_answered_ok": 20,
+      "questions_failed": 0,
+      "questions_verified": 20,
+      "verification_errors": 0,
+      "total_claims": 101,
+      "supported_claims": 8,
+      "contradicted_claims": 3,
+      "unsupported_claims": 90,
+      "supported_pct": 7.92,
+      "contradicted_pct": 2.97,
+      "unsupported_pct": 89.11,
+      "avg_response_time_ms": 2158.22
+    }
+  },
+  "status_note": "",
+  "output_files": {
+    "claim_results": "D:\\tandem\\MedVerify-AI\\reports\\gemini_model_comparison\\claim_verification_results.jsonl",
+    "comparison_metrics": "D:\\tandem\\MedVerify-AI\\reports\\gemini_model_comparison\\comparison_metrics.json",
+    "comparison_report": "D:\\tandem\\MedVerify-AI\\reports\\gemini_model_comparison\\llm_comparison_report.md"
+  },
+  "models_compared": [
+    "gemini-flash-latest",
+    "gemini-3-flash-preview",
+    "gemini-flash-lite-latest"
+  ]
+}

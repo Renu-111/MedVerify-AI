@@ -143,6 +143,45 @@ def pubmed_search(query: str, n: int = 5) -> list[dict[str, Any]]:
         return []
 
 
+QUESTION_STOP = set(
+    "how what why when where which who whom whose does did should could would treat treated treating "
+    "treatment manage managed management best way ways difference between there their".split()
+)
+
+
+def claim_search_queries(question: str, claim: str) -> list[str]:
+    """PubMed queries from strict to loose for one claim.
+
+    PubMed ANDs every term, so the strict query (question + claim keywords, ~13 words) often
+    finds nothing. Looser fallbacks keep the question's topic required and let any claim term match.
+    """
+    strict = f"{keywords(question, 5)} {keywords(claim, 8)}".strip()
+    topic = [w for w in keywords(question, 8).split() if w not in QUESTION_STOP][:3]
+    claim_terms = [w for w in keywords(claim, 8).split() if w not in QUESTION_STOP and w not in topic]
+    queries = [strict]
+    if claim_terms:
+        any_claim = "(" + " OR ".join(claim_terms) + ")"
+        if topic:
+            queries.append(f"{' '.join(topic)} AND {any_claim}")
+        queries.append(any_claim)
+    return [q for q in dict.fromkeys(queries) if q]
+
+
+def pubmed_search_for_claim(
+    question: str,
+    claim: str,
+    n: int = 5,
+    search_fn=None,
+) -> list[dict[str, Any]]:
+    """Try `claim_search_queries` in order and return the first non-empty PubMed result."""
+    search_fn = search_fn or pubmed_search
+    for query in claim_search_queries(question, claim):
+        arts = search_fn(query, n) or []
+        if arts:
+            return arts
+    return []
+
+
 def best_sentences(
     claim: str,
     arts: list[dict[str, Any]],
