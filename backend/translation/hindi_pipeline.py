@@ -301,7 +301,7 @@ class HindiTranslator:
         preferred = os.getenv("TRANSLATION_PROVIDER", "auto").strip().lower()
         errors: list[str] = []
 
-        if preferred in {"openai", "gemini"}:
+        if preferred in {"openai", "gemini", "nvidia"}:
             try:
                 return self._translate_llm(preferred, clean, source_lang, target_lang)
             except TranslationError as exc:
@@ -337,7 +337,7 @@ class HindiTranslator:
                     return self._translate_libre(clean, source_lang, target_lang)
                 except TranslationError as exc:
                     errors.append(str(exc))
-            for cand in ("openai", "gemini"):
+            for cand in ("nvidia", "openai", "gemini"):
                 if self.provider_manager.get_provider(cand).is_configured():
                     try:
                         return self._translate_llm(cand, clean, source_lang, target_lang)
@@ -392,7 +392,7 @@ def verify_hindi_medical_query(
     else:
         selected_prov = (provider_name or "").strip().lower()
         if not selected_prov:
-            for cand in ("gemini", "openai"):
+            for cand in ("nvidia", "gemini", "openai"):
                 if pm.get_provider(cand).is_configured():
                     selected_prov = cand
                     break

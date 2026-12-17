@@ -469,6 +469,162 @@ def download_gemini_models_report():
                     headers={"Content-Disposition": f"attachment; filename={name}"})
 
 
+# ---------------------------------------------------------------------------------------------
+# NVIDIA per-question comparison: pick one question and some NVIDIA-hosted models; each model's
+# answer is generated and verified one request at a time. Results accumulate across questions.
+# ---------------------------------------------------------------------------------------------
+NVIDIA_COMPARE_DIR = PROJECT_ROOT / "reports" / "nvidia_comparison"
+# Models that answered a medical test question with this project's free key (Dec 2026), fastest first.
+# Only those present in the key's live /models list are offered as "recommended".
+NVIDIA_SUGGESTED_MODELS = [
+    "nvidia/nemotron-3.5-bolt-e4b",              # ~1 s
+    "thinkingmachines/inkling-2-mini",           # ~1.5 s
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",  # ~3 s
+    "qwen/qwen4-35b-a3b",                        # ~4 s
+    "nvidia/nemotron-3.5-lightning-30b-a3b",     # ~14 s (reasoning)
+    "minimaxai/minimax-m3.1-flash",              # ~17 s
+    "thinkingmachines/inkling-2-small",          # ~27 s
+    "nvidia/nemotron-3-ultra-550b-a55b",         # ~33 s, largest
+    "stepfun-ai/step-5-preview",                 # ~66 s
+    "moonshotai/kimi-k3.1-pro",                  # was overloaded during testing
+]
+_NON_CHAT_HINTS = ("starcoder", "pii", "riva-translate", "calibration", "decider", "poolside/", "cosmos-",
+                   "embed", "rerank", "reward", "guard", "safety", "parse", "vision", "vila", "clip",
+                   "kosmos", "deplot", "paligemma", "neva", "fuyu", "nemoretriever", "detector", "-vl", "asr", "tts")
+_nvidia_lock = threading.Lock()
+_nvidia_provider = None
+_nvidia_models_cache: dict = {}
+
+
+def get_nvidia_provider():
+    global _nvidia_provider
+    if _nvidia_provider is None:
+        from llm_providers import NvidiaProvider
+
+        _nvidia_provider = NvidiaProvider()
+    return _nvidia_provider
+
+
+def _nvidia_results_path() -> Path:
+    return NVIDIA_COMPARE_DIR / "results.jsonl"
+
+
+def _benchmark_questions() -> list[dict]:
+    if not LLM_QUESTIONS_PATH.exists():
+        return []
+    return json.loads(LLM_QUESTIONS_PATH.read_text(encoding="utf-8")).get("questions") or []
+
+
+@app.get("/api/nvidia/models")
+def nvidia_models():
+    prov = get_nvidia_provider()
+    if not prov.is_configured():
+        return {"configured": False, "available": [], "suggested": NVIDIA_SUGGESTED_MODELS,
+                "error": "NVIDIA_API_KEY is not set in backend/.env."}
+    refresh = request.args.get("refresh") == "1"
+    if refresh or "available" not in _nvidia_models_cache:
+        try:
+            ids = prov.list_models()
+            _nvidia_models_cache["available"] = [i for i in ids if not any(h in i.lower() for h in _NON_CHAT_HINTS)]
+            _nvidia_models_cache.pop("error", None)
+        except Exception as exc:  # network/auth problems are shown in the UI
+            _nvidia_models_cache["available"] = []
+            _nvidia_models_cache["error"] = f"Could not list NVIDIA models: {exc}"
+    available = _nvidia_models_cache["available"]
+    suggested = [m for m in NVIDIA_SUGGESTED_MODELS if m in available] if available else NVIDIA_SUGGESTED_MODELS
+    return {"configured": True, "available": available, "suggested": suggested,
+            "error": _nvidia_models_cache.get("error")}
+
+
+@app.post("/api/nvidia/compare")
+def nvidia_compare_one():
+    """Generate + verify ONE model's answer to ONE question, save it, and return it."""
+    d = request.get_json(silent=True) or {}
+    model = str(d.get("model") or "").strip()
+    if not model:
+        return jsonify(error="'model' is required"), 400
+    qid = str(d.get("question_id") or "").strip()
+    bench = {str(q["id"]): q for q in _benchmark_questions()}
+    if qid in bench:
+        q = bench[qid]
+        question, category = q["question"], q.get("category", "")
+    else:
+        question = str(d.get("question") or "").strip()
+        if not question:
+            return jsonify(error="Give a benchmark 'question_id' or a custom 'question'"), 400
+        import hashlib
+
+        qid = "CUSTOM-" + hashlib.sha1(question.lower().encode("utf-8")).hexdigest()[:8]
+        category = "Custom question"
+
+    from evaluation.llm_comparison import verify_single_answer
+    from evidence_retrieval import EvidenceRetriever
+
+    row = {
+        "question_id": qid, "category": category, "question": question, "provider": model, "model": model,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        gen = get_nvidia_provider().generate(question=question, model=model)
+        row.update(status="ok", answer=gen["answer"], response_time_ms=gen["response_time_ms"],
+                   token_usage=gen.get("token_usage"), model_version=gen.get("model"), error=None)
+    except LLMError as e:
+        row.update(status="error", answer=None, response_time_ms=None, error=str(e),
+                   verification_status="skipped_no_generated_answer", claims=[],
+                   summary={"SUPPORTED": 0, "UNSUPPORTED": 0, "CONTRADICTED": 0})
+    if row["status"] == "ok":
+        try:
+            retriever = EvidenceRetriever(pubmed_fn=pubmed_search, who_retriever=get_who_retriever())
+            ver = verify_single_answer(question, row["answer"], retriever, nli_loader=load_nli)
+            row.update(verification_status="verified", **ver)
+        except Exception as e:
+            row.update(verification_status="error", claims=[], error=f"Verification failed: {e}",
+                       summary={"SUPPORTED": 0, "UNSUPPORTED": 0, "CONTRADICTED": 0})
+
+    with _nvidia_lock:  # keep one row per (question, model): a re-run replaces the old one
+        NVIDIA_COMPARE_DIR.mkdir(parents=True, exist_ok=True)
+        rows = [r for r in _read_jsonl(_nvidia_results_path())
+                if (r.get("question_id"), r.get("model")) != (qid, model)]
+        rows.append(row)
+        _nvidia_results_path().write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return row
+
+
+@app.get("/api/nvidia/results")
+def nvidia_results():
+    from evaluation.llm_comparison import compute_provider_stats
+
+    rows = _read_jsonl(_nvidia_results_path())
+    models = list(dict.fromkeys(r["model"] for r in rows))
+    stats = {
+        m: compute_provider_stats([r for r in rows if r["model"] == m],
+                                  [r for r in rows if r["model"] == m and r.get("status") == "ok"])
+        for m in models
+    }
+    by_q: dict[str, dict] = {}
+    for r in rows:
+        by_q.setdefault(r["question_id"], {})[r["model"]] = r
+    return {"questions": _benchmark_questions(), "models": models, "stats": stats, "results": by_q,
+            "configured": get_nvidia_provider().is_configured()}
+
+
+@app.delete("/api/nvidia/results")
+def nvidia_delete_result():
+    """Remove one saved (question, model) result, or all results for a question if no model is given."""
+    qid = request.args.get("question_id", "").strip()
+    model = request.args.get("model", "").strip()
+    if not qid:
+        return jsonify(error="'question_id' is required"), 400
+    with _nvidia_lock:
+        rows = [r for r in _read_jsonl(_nvidia_results_path())
+                if not (r.get("question_id") == qid and (not model or r.get("model") == model))]
+        if _nvidia_results_path().exists():
+            _nvidia_results_path().write_text(
+                "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return {"deleted": True}
+
+
 def get_translator():
     return HindiTranslator(provider_manager=get_provider_manager())
 

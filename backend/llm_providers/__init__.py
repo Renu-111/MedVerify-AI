@@ -11,6 +11,7 @@ from .base import (
     load_backend_env,
 )
 from .gemini_provider import GeminiProvider
+from .nvidia_provider import NvidiaProvider
 from .openai_provider import OpenAIProvider
 from .provider_manager import ProviderManager
 
@@ -25,6 +26,7 @@ __all__ = [
     "LLMProviderError",
     "LLMRateLimitError",
     "LLMTimeoutError",
+    "NvidiaProvider",
     "OpenAIProvider",
     "ProviderManager",
     "load_backend_env",
