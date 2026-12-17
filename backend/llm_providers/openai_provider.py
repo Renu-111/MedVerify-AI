@@ -23,6 +23,7 @@ class OpenAIProvider:
     """Generate medical answers via the OpenAI Chat Completions API."""
 
     name = "openai"
+    label = "OpenAI"  # used in error messages; subclasses (e.g. NVIDIA) override it
 
     def __init__(
         self,
@@ -81,7 +82,7 @@ class OpenAIProvider:
             url=url,
             headers=headers,
             payload=payload,
-            provider_label="OpenAI",
+            provider_label=self.label,
             timeout=self.timeout,
             max_retries=self.max_retries,
         )
@@ -89,11 +90,11 @@ class OpenAIProvider:
 
         choices = data.get("choices") or []
         if not choices or not isinstance(choices[0], dict):
-            raise LLMProviderError("OpenAI returned no completion choices.")
+            raise LLMProviderError(f"{self.label} returned no completion choices.")
         message = choices[0].get("message") or {}
         answer = str(message.get("content") or "").strip()
         if not answer:
-            raise LLMProviderError("OpenAI returned an empty answer.")
+            raise LLMProviderError(f"{self.label} returned an empty answer.")
 
         usage_raw = data.get("usage") if isinstance(data.get("usage"), dict) else None
         token_usage = (

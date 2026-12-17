@@ -6,6 +6,7 @@ from typing import Any
 
 from .base import load_backend_env
 from .gemini_provider import GeminiProvider
+from .nvidia_provider import NvidiaProvider
 from .openai_provider import OpenAIProvider
 
 
@@ -21,6 +22,7 @@ class ProviderManager:
         self._providers: dict[str, Any] = {
             "openai": openai_provider or OpenAIProvider(),
             "gemini": gemini_provider or GeminiProvider(),
+            "nvidia": NvidiaProvider(),
         }
 
     def list_providers(self) -> list[dict[str, Any]]:

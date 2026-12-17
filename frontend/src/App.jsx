@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import LLMComparison from "./components/LLMComparison.jsx";
+import NvidiaArena, { modelLabel } from "./components/NvidiaArena.jsx";
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const SAMPLE = {
   question: "How is type 2 diabetes treated?",
@@ -134,11 +135,50 @@ export default function App() {
   const [page, setPage] = useState("verify");
   const [langMode, setLangMode] = useState("en");
   const [form, setForm] = useState({ question: "", answer: "" });
-  const [hindiForm, setHindiForm] = useState({ question: "", answer: "", provider: "gemini" });
+  const [hindiForm, setHindiForm] = useState({ question: "", answer: "", provider: "nvidia" });
+  const [nvModels, setNvModels] = useState({ configured: false, list: [] });
+  const [nvModel, setNvModel] = useState("");
+  const [generating, setGenerating] = useState(false);
   const [data, setData] = useState(null);
   const [hindiData, setHindiData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  // The first page generates answers with NVIDIA models only.
+  useEffect(() => {
+    fetch(`${API}/api/nvidia/models`)
+      .then((r) => r.json())
+      .then((j) => {
+        const list = Array.from(new Set([...(j.suggested || []), ...(j.available || [])]));
+        setNvModels({ configured: Boolean(j.configured), list });
+        setNvModel((m) => m || list[0] || "");
+      })
+      .catch(() => setNvModels({ configured: false, list: [] }));
+  }, []);
+
+  async function generateWithNvidia() {
+    if (!form.question.trim()) { setError("Type a health question first."); return; }
+    setGenerating(true); setError(""); setData(null);
+    try {
+      const res = await fetch(`${API}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: form.question, provider: "nvidia", model: nvModel }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "NVIDIA request failed");
+      setForm((f) => ({ ...f, answer: j.answer }));
+    } catch (err) { setError(err.message); }
+    setGenerating(false);
+  }
+
+  const nvPicker = (
+    <select value={nvModel} onChange={(e) => setNvModel(e.target.value)} aria-label="NVIDIA model" disabled={!nvModels.configured}>
+      {nvModels.list.map((m) => (
+        <option key={m} value={m}>{modelLabel(m).name} ({modelLabel(m).vendor})</option>
+      ))}
+    </select>
+  );
 
   async function run(e) {
     e.preventDefault();
@@ -158,7 +198,8 @@ export default function App() {
     try {
       const payload = {
         question: hindiForm.question,
-        provider: hindiForm.provider,
+        provider: "nvidia",
+        ...(nvModel ? { model: nvModel } : {}),
         ...(hindiForm.answer.trim() ? { answer: hindiForm.answer } : {}),
       };
       const res = await fetch(`${API}/api/hindi/verify`, {
@@ -180,20 +221,23 @@ export default function App() {
   }
 
   return (
-    <div className={`shell ${page === "compare" ? "wide" : ""}`}>
+    <div className={`shell ${page === "compare" ? "wide" : page === "nvidia" ? "xwide" : ""}`}>
       <nav>
         <strong className="brand">MedVerify AI</strong>
         <button className={page === "verify" ? "on" : ""} onClick={() => setPage("verify")}>Verify an answer</button>
-        <button className={page === "compare" ? "on" : ""} onClick={() => setPage("compare")}>Model Comparison</button>
+        <button className={page === "compare" ? "on" : ""} onClick={() => setPage("compare")}>Gemini Comparison</button>
+        <button className={page === "nvidia" ? "on" : ""} onClick={() => setPage("nvidia")}>NVIDIA Models</button>
         <button className={page === "about" ? "on" : ""} onClick={() => setPage("about")}>How it works</button>
       </nav>
       <main>
         {page === "compare" ? (
           <LLMComparison apiBase={API} />
+        ) : page === "nvidia" ? (
+          <NvidiaArena apiBase={API} />
         ) : page === "about" ? (
           <section>
             <h1>How MedVerify checks an answer</h1>
-            <p>The answer is split into single claims. Each claim is searched on PubMed through NCBI E-utilities, and the best-matching abstract sentences are compared with the claim using a natural-language-inference model. Each claim is labelled supported, unsupported or contradicted, and a safer answer is rebuilt from the supported claims.</p>
+            <p>Answers on the first page come from NVIDIA-hosted models (or paste your own). The answer is split into single claims. Each claim is searched on PubMed through NCBI E-utilities, and the best-matching abstract sentences are compared with the claim using a natural-language-inference model. Each claim is labelled supported, unsupported or contradicted, and a safer answer is rebuilt from the supported claims.</p>
             <p className="muted">MedVerify is a research aid. It does not give medical advice.</p>
           </section>
         ) : (<>
@@ -217,6 +261,14 @@ export default function App() {
             <>
               <form onSubmit={run}>
                 <label>Health question<input required value={form.question} onChange={(e) => setForm({ ...form, question: e.target.value })} /></label>
+                <div className="gen-row">
+                  <span className="small"><b>No answer yet?</b> Ask an NVIDIA model:</span>
+                  {nvPicker}
+                  <button type="button" className="ghost" onClick={generateWithNvidia} disabled={generating || !nvModels.configured}>
+                    {generating ? "Generating…" : "Get answer from NVIDIA"}
+                  </button>
+                  {!nvModels.configured && <span className="muted small">Add NVIDIA_API_KEY to backend/.env to enable.</span>}
+                </div>
                 <label>Chatbot answer<textarea required rows={6} value={form.answer} onChange={(e) => setForm({ ...form, answer: e.target.value })} /></label>
                 <div className="row">
                   <button className="primary" disabled={loading}>{loading ? "Checking claims…" : "Verify answer"}</button>
@@ -257,13 +309,8 @@ export default function App() {
                   />
                 </label>
                 <label>
-                  उत्तर जनरेशन प्रदाता (LLM provider, यदि नीचे उत्तर खाली छोड़ें)
-                  <select
-                    value={hindiForm.provider}
-                    onChange={(e) => setHindiForm({ ...hindiForm, provider: e.target.value })}
-                  >
-                    <option value="gemini">Google Gemini</option>
-                  </select>
+                  NVIDIA मॉडल (NVIDIA model, यदि नीचे उत्तर खाली छोड़ें)
+                  {nvPicker}
                 </label>
                 <label>
                   हिंदी उत्तर (वैकल्पिक — खाली छोड़ने पर चयनित प्रदाता से हिंदी उत्तर बनाया जाएगा)
