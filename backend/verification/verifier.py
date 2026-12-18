@@ -182,3 +182,93 @@ def corrected_answer(results: list[dict[str, Any]]) -> str:
         + note
         + " This is not medical advice; consult a clinician."
     ).strip()
+
+
+_PLAIN_MEDICAL_TERMS: tuple[tuple[str, str], ...] = (
+    ("first-line pharmacological therapy", "main starting medicine"),
+    ("first-line medication", "main starting medicine"),
+    ("first-line therapy", "main starting treatment"),
+    ("blood glucose", "blood sugar"),
+    ("glycemic", "blood sugar"),
+    ("hypertension", "high blood pressure"),
+    ("hypotension", "low blood pressure"),
+    ("hypoglycemia", "low blood sugar"),
+    ("hyperglycemia", "high blood sugar"),
+    ("contraindicated", "not safe to use"),
+    ("myocardial infarction", "heart attack"),
+    ("cerebrovascular accident", "stroke"),
+    ("antipyretic", "fever-reducing medicine"),
+    ("analgesic", "pain-relief medicine"),
+    ("pharmacological", "medicine-based"),
+    ("dyspnea", "shortness of breath"),
+    ("edema", "swelling"),
+)
+
+
+def simplify_medical_text(text: str) -> str:
+    """Replace common clinical jargon with everyday language for patient-friendly output."""
+    out = (text or "").strip()
+    for term, plain in _PLAIN_MEDICAL_TERMS:
+        out = re.sub(re.escape(term), plain, out, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", out).strip()
+
+
+def compute_verification_status(results: list[dict[str, Any]]) -> str:
+    """Compute overall 5-tier verification status: Supported, Partially supported, Misleading, Unsupported, Insufficient evidence."""
+    if not results:
+        return "Insufficient evidence"
+    labels = [r.get("label") for r in results]
+    has_any_evidence = any(bool(r.get("evidence")) for r in results)
+    if not has_any_evidence:
+        return "Insufficient evidence"
+    if any(lbl == "CONTRADICTED" for lbl in labels):
+        return "Misleading"
+    if all(lbl == "SUPPORTED" for lbl in labels):
+        return "Supported"
+    if any(lbl == "SUPPORTED" for lbl in labels):
+        return "Partially supported"
+    return "Unsupported"
+
+
+def plain_language_corrected_answer(results: list[dict[str, Any]]) -> str:
+    """Build a short, everyday-language corrected answer grounded strictly in verified evidence."""
+    if not results:
+        return (
+            "We could not find any clear medical statements to check. "
+            "Please talk to a doctor for reliable advice."
+        )
+
+    sentences: list[str] = []
+    supported_count = 0
+    contradicted_count = 0
+    unsupported_count = 0
+
+    for res in results:
+        lbl = res.get("label")
+        evidence = res.get("evidence") or []
+        if lbl == "SUPPORTED":
+            supported_count += 1
+            sentences.append(simplify_medical_text(res.get("claim", "")))
+        elif lbl == "CONTRADICTED":
+            contradicted_count += 1
+            if evidence:
+                ev_sent = simplify_medical_text(evidence[0].get("sentence", ""))
+                sentences.append(f"Be careful: medical studies do not support part of this answer. Instead, evidence shows that {ev_sent[0].lower() + ev_sent[1:] if len(ev_sent) > 1 else ev_sent}")
+            else:
+                sentences.append("Be careful: medical evidence disagrees with one of the statements in this answer.")
+        else:
+            unsupported_count += 1
+
+    if supported_count == 0 and contradicted_count == 0:
+        sentences.append(
+            "We could not find enough trusted medical studies or WHO guidance to confirm whether this answer is right or wrong."
+        )
+    elif unsupported_count > 0:
+        sentences.append(
+            "Some other parts of the answer could not be confirmed because enough trusted medical evidence was not found."
+        )
+
+    sentences.append(
+        "This is general health information, not personal medical advice. Always talk to a doctor before changing any treatment."
+    )
+    return " ".join(s.strip() for s in sentences if s and s.strip())

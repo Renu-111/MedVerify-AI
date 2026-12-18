@@ -172,3 +172,25 @@ input,textarea,select{font:inherit;padding:10px 12px;border:1px solid var(--line
 .dash-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .dash-head h2{margin:0}
 @media(max-width:700px){.sel-list li{grid-template-columns:28px 1fr auto}.sel-state,.sel-stat{display:none}}
+/* Multilingual Offline Verification & Results UI */
+.indic-text{font-family:"Noto Sans Devanagari","Nirmala UI","Mangal","Public Sans",system-ui,sans-serif;line-height:1.65}
+.field-block{display:grid;gap:6px}
+.field-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.field-head label{font-weight:600}
+.small-btn{padding:5px 10px;font-size:.84rem}
+.small-btn.recording{border-color:var(--bad);color:var(--bad)}
+.results-section{margin-top:26px}
+.status-banner{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.status-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:.84rem;font-weight:700;border:1px solid var(--line)}
+.pill.ok{color:var(--ok);border-color:var(--ok)}
+.pill.warn{color:var(--warn);border-color:var(--warn)}
+.pill.bad{color:var(--bad);border-color:var(--bad)}
+.src-tag{display:inline-block;font-size:.72rem;font-weight:700;padding:1px 6px;border-radius:4px;border:1px solid var(--line);vertical-align:middle}
+.src-tag.pubmed{color:var(--brand);border-color:var(--brand)}
+.src-tag.who{color:var(--ok);border-color:var(--ok)}
+.corrected-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.corrected-card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:grid;gap:8px}
+.corrected-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.corrected-actions{display:flex;gap:6px}
+@media(max-width:760px){.corrected-grid,.hi-claim-pair{grid-template-columns:1fr}}

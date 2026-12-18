@@ -33,16 +33,38 @@ from evidence_retrieval import WHOGuidelineRetriever, best_sentences, keywords, 
 from evidence_retrieval.pubmed import pubmed_search_for_claim
 from llm_providers import LLMError, ProviderManager
 from translation import (
+    DEFAULT_NLLB_MODEL,
+    DEFAULT_WHISPER_MODEL,
+    LANG_BY_CODE,
+    SUPPORTED_LANGUAGES,
     HindiTranslator,
+    OfflineASRError,
+    OfflineTranslationError,
+    OfflineTranslator,
     TranslationError,
+    detect_language_offline,
+    is_nllb_cached,
+    is_whisper_cached,
+    transcribe_audio_offline,
     validate_translation_integrity,
     verify_hindi_medical_query,
+    verify_multilingual_answer,
 )
-from verification import corrected_answer, load_nli
+from verification import (
+    compute_verification_status,
+    corrected_answer,
+    load_nli,
+    plain_language_corrected_answer,
+)
 from verification import verify_claim as _verify_claim_impl
 
 app = Flask(__name__)
-CORS(app, origins=os.getenv("CORS_ORIGINS", "*").split(","))
+_raw_cors = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
+if "*" not in _raw_cors:
+    for _dev_origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
+        if _dev_origin not in _raw_cors:
+            _raw_cors.append(_dev_origin)
+CORS(app, resources={r"/api/*": {"origins": _raw_cors or "*"}})
 
 _who_retriever: WHOGuidelineRetriever | None = None
 _provider_manager: ProviderManager | None = None
@@ -98,7 +120,16 @@ def _run_verification_pipeline(question: str, answer: str) -> tuple[dict | None,
         return None, ({"error": f"PubMed unavailable: {e}"}, 502)
 
     counts = {lbl: sum(r["label"] == lbl for r in results) for lbl in ("SUPPORTED", "UNSUPPORTED", "CONTRADICTED")}
-    return {"results": results, "summary": counts, "corrected_answer": corrected_answer(results)}, None
+    plain_en = plain_language_corrected_answer(results)
+    return {
+        "results": results,
+        "summary": counts,
+        "verification_status": compute_verification_status(results),
+        "detected_language": dict(LANG_BY_CODE["en"]),
+        "corrected_answer": corrected_answer(results),
+        "corrected_answer_en": plain_en,
+        "corrected_answer_original_lang": plain_en,
+    }, None
 
 
 def _handle_llm_generate(provider_override: str | None = None):
@@ -629,12 +660,82 @@ def get_translator():
     return HindiTranslator(provider_manager=get_provider_manager())
 
 
+_offline_translator: OfflineTranslator | None = None
+
+
+def get_offline_translator() -> OfflineTranslator:
+    global _offline_translator
+    if _offline_translator is None:
+        _offline_translator = OfflineTranslator()
+    return _offline_translator
+
+
+@app.get("/api/languages")
+def list_languages():
+    return {
+        "languages": list(SUPPORTED_LANGUAGES),
+        "offline_models": {
+            "translation": {
+                "model": os.getenv("OFFLINE_NLLB_MODEL", DEFAULT_NLLB_MODEL),
+                "license": "MIT",
+                "cached": is_nllb_cached(),
+            },
+            "asr": {
+                "model": os.getenv("OFFLINE_WHISPER_MODEL", DEFAULT_WHISPER_MODEL),
+                "license": "MIT",
+                "cached": is_whisper_cached(),
+            },
+        },
+    }
+
+
+@app.post("/api/speech/transcribe")
+def speech_transcribe():
+    d = request.get_json(silent=True) or {}
+    audio_b64 = (d.get("audio_base64") or "").strip()
+    language = (d.get("language") or "auto").strip().lower()
+    if not audio_b64:
+        return jsonify(error="'audio_base64' is required"), 400
+    try:
+        return transcribe_audio_offline(audio_b64, language=language)
+    except OfflineASRError as e:
+        return jsonify(error=str(e)), 400
+
+
 @app.post("/api/verify")
 def verify():
     d = request.get_json(silent=True) or {}
-    q, ans = d.get("question", "").strip(), d.get("answer", "").strip()
+    q = (d.get("question") or "").strip()
+    ans = (d.get("answer") or "").strip()
+    q_audio = d.get("question_audio_base64")
+    ans_audio = d.get("answer_audio_base64")
+    lang_hint = (d.get("language") or "auto").strip().lower()
+
+    if q_audio or ans_audio:
+        return verify_multilingual()
+
     if not q or not ans:
         return jsonify(error="'question' and 'answer' are required"), 400
+
+    detected = detect_language_offline(ans if len(ans) >= len(q) else q, hint=None if lang_hint == "auto" else lang_hint)
+    if detected["code"] != "en":
+        try:
+            return verify_multilingual_answer(
+                question=q,
+                answer=ans,
+                language=detected["code"],
+                translator=get_offline_translator(),
+                pubmed_fn=pubmed_search,
+                who_retriever=get_who_retriever(),
+                nli_loader=load_nli,
+            )
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        except OfflineTranslationError as e:
+            return jsonify(error=str(e)), 503
+        except requests.RequestException as e:
+            return jsonify(error=f"PubMed unavailable: {e}"), 502
+
     payload, err = _run_verification_pipeline(q, ans)
     if err is not None:
         err_body, status_code = err
@@ -642,17 +743,45 @@ def verify():
     return payload
 
 
+@app.post("/api/verify/multilingual")
+def verify_multilingual():
+    d = request.get_json(silent=True) or {}
+    try:
+        return verify_multilingual_answer(
+            question=(d.get("question") or "").strip(),
+            answer=(d.get("answer") or "").strip(),
+            question_audio_base64=d.get("question_audio_base64"),
+            answer_audio_base64=d.get("answer_audio_base64"),
+            language=d.get("language"),
+            translator=get_offline_translator(),
+            asr_fn=transcribe_audio_offline,
+            pubmed_fn=pubmed_search,
+            who_retriever=get_who_retriever(),
+            nli_loader=load_nli,
+        )
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    except OfflineASRError as e:
+        return jsonify(error=str(e)), 400
+    except OfflineTranslationError as e:
+        return jsonify(error=str(e)), 503
+    except requests.RequestException as e:
+        return jsonify(error=f"Upstream evidence request failed: {e}"), 502
+
+
 @app.post("/api/translate")
 def translate_text():
     d = request.get_json(silent=True) or {}
     text = (d.get("text") or "").strip()
-    source_lang = (d.get("source_lang") or "hi").strip().lower()
+    source_lang = (d.get("source_lang") or "auto").strip().lower()
     target_lang = (d.get("target_lang") or "en").strip().lower()
     if not text:
         return jsonify(error="'text' is required"), 400
+    if source_lang == "auto":
+        source_lang = detect_language_offline(text)["code"]
     try:
-        translated = get_translator().translate(text, source_lang=source_lang, target_lang=target_lang)
-    except TranslationError as e:
+        translated = get_offline_translator().translate(text, source_lang=source_lang, target_lang=target_lang)
+    except OfflineTranslationError as e:
         return jsonify(error=str(e)), 503
     if source_lang == "hi" and target_lang == "en":
         integrity_ok, issues = validate_translation_integrity(text, translated)
@@ -665,6 +794,7 @@ def translate_text():
         "target_lang": target_lang,
         "integrity_ok": integrity_ok,
         "issues": issues,
+        "backend": get_offline_translator().last_backend,
     }
 
 
@@ -706,5 +836,15 @@ def verify_hindi():
         return jsonify(error=f"Upstream evidence request failed: {e}"), 502
 
 
+@app.errorhandler(500)
+def handle_internal_error(err):
+    return jsonify(error="Internal server error during verification."), 500
+
+
 if __name__ == "__main__":
-    app.run(port=int(os.getenv("PORT", 5000)), debug=True)
+    app.run(
+        host=os.getenv("HOST", "127.0.0.1"),
+        port=int(os.getenv("PORT", 5000)),
+        debug=os.getenv("FLASK_DEBUG", "false").lower() == "true",
+        use_reloader=False,
+    )

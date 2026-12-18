@@ -733,9 +733,10 @@ def test_hindi_contradiction_empty_evidence_and_translation_failure(monkeypatch)
 
 
 def test_flask_hindi_and_translate_endpoints(monkeypatch):
-    from translation import HindiTranslator, TranslationError
+    from translation import HindiTranslator, OfflineTranslator, TranslationError
 
     monkeypatch.setattr(m, "get_translator", lambda: HindiTranslator(translate_fn=lambda t, s="hi", tgt="en": "Metformin reduces blood glucose in diabetes."))
+    monkeypatch.setattr(m, "get_offline_translator", lambda: OfflineTranslator(translate_fn=lambda t, s, tgt: "Metformin reduces blood glucose in diabetes."))
     monkeypatch.setattr(m, "pubmed_search", lambda q, n=5: ART)
     monkeypatch.setattr(m, "load_nli", _ENTAIL_NLI)
     import verification.similarity as sim_mod
@@ -760,7 +761,13 @@ def test_flask_hindi_and_translate_endpoints(monkeypatch):
     def broken_translate(text, source_lang="hi", target_lang="en"):
         raise TranslationError("Translation backend unavailable")
 
+    from translation import OfflineTranslationError
+
+    def broken_offline(text, source_lang, target_lang):
+        raise OfflineTranslationError("Offline translation model unavailable")
+
     monkeypatch.setattr(m, "get_translator", lambda: HindiTranslator(translate_fn=broken_translate))
+    monkeypatch.setattr(m, "get_offline_translator", lambda: OfflineTranslator(translate_fn=broken_offline))
     tr_fail = c.post("/api/translate", json={"text": "बुखार क्या है?"})
     assert tr_fail.status_code == 503
     hi_fail = c.post("/api/hindi/verify", json={"question": "बुखार क्या है?", "answer": "बुखार एक लक्षण है।"})
@@ -929,6 +936,102 @@ def test_hindi_translator_falls_back_from_openai_429_to_local(monkeypatch):
     )
     out = tr.translate("टाइप 2 डायबिटीज में मेटफॉर्मिन पहली पंक्ति की दवा है।")
     assert "Metformin" in out
+
+
+def test_multilingual_detection_plain_answer_and_verify_endpoints(monkeypatch):
+    from translation import OfflineTranslator, detect_language_offline, verify_multilingual_answer
+    from verification import compute_verification_status, plain_language_corrected_answer
+    import verification.similarity as sim_mod
+
+    monkeypatch.setattr(sim_mod, "load_embedder", lambda: False)
+
+    # 1. Script & lexical auto-detection across Indian languages + English
+    assert detect_language_offline("Metformin treats diabetes.")["code"] == "en"
+    assert detect_language_offline("डायबिटीज के इलाज में मेटफॉर्मिन पहली दवा है।")["code"] == "hi"
+    assert detect_language_offline("मधुमेहाच्या उपचारात मेटफॉर्मिन हे पहिले औषध आहे.")["code"] == "mr"
+    assert detect_language_offline("ಟೈಪ್ 2 ಮಧುಮೇಹಕ್ಕೆ ಮೆಟ್‌ಫಾರ್ಮಿನ್ ಔಷಧಿಯಾಗಿದೆ.")["code"] == "kn"
+    assert detect_language_offline("டைப் 2 நீரிழிவு நோய்க்கு மெட்ஃபார்மின் மருந்தாகும்.")["code"] == "ta"
+    assert detect_language_offline("మధుమేహానికి మెట్‌ఫార్మిన్ మొదటి మందు.")["code"] == "te"
+    assert detect_language_offline("പ്രമേഹത്തിന് മെറ്റ്ഫോർമിൻ ആദ്യത്തെ മരുന്നാണ്.")["code"] == "ml"
+    assert detect_language_offline("ডায়াবেটিস চিকিৎসায় মেটফর্মিন প্রথম ওষুধ।")["code"] == "bn"
+    assert detect_language_offline("મધુપ્રમેહ માટે મેટફોર્મિન દવા છે.")["code"] == "gu"
+    assert detect_language_offline("ਸ਼ੂਗਰ ਲਈ ਮੈਟਫਾਰਮਿਨ ਦਵਾਈ ਹੈ।")["code"] == "pa"
+    assert detect_language_offline("ମଧୁମେହ ପାଇଁ ମେଟଫର୍ମିନ୍ ଔଷଧ।")["code"] == "or"
+    assert detect_language_offline("ধপাত নোখোৱাটো স্বাস্থ্যকৰ আৰু দৰব কৰিব লাগে।")["code"] == "as"
+    assert detect_language_offline("ذیابیطس کے علاج میں میٹفارمن دوا ہے۔")["code"] == "ur"
+
+    # 2. 5-tier verification status & plain-language simplification
+    assert compute_verification_status([]) == "Insufficient evidence"
+    assert compute_verification_status([{"label": "UNSUPPORTED", "evidence": []}]) == "Insufficient evidence"
+    assert compute_verification_status([{"label": "SUPPORTED", "evidence": [{"sentence": "ok"}]}]) == "Supported"
+    assert compute_verification_status([
+        {"label": "SUPPORTED", "evidence": [{"sentence": "ok"}]},
+        {"label": "UNSUPPORTED", "evidence": []},
+    ]) == "Partially supported"
+    assert compute_verification_status([
+        {"label": "SUPPORTED", "evidence": [{"sentence": "ok"}]},
+        {"label": "CONTRADICTED", "evidence": [{"sentence": "no"}]},
+    ]) == "Misleading"
+
+    plain = plain_language_corrected_answer([
+        {
+            "label": "SUPPORTED",
+            "claim": "Metformin is a first-line medication for blood glucose in hypertension.",
+            "evidence": [{"sentence": "Metformin is recommended."}],
+        }
+    ])
+    assert "main starting medicine" in plain and "blood sugar" in plain and "high blood pressure" in plain
+
+    # 3. Full multilingual pipeline (Marathi + voice ASR mock + bilingual corrected outputs)
+    def fake_tr(text, src, tgt):
+        if src == "mr" and tgt == "en":
+            return "Metformin lowers blood glucose in type 2 diabetes."
+        if src == "en" and tgt == "mr":
+            return "मेटफॉर्मिन रक्तातील साखर कमी करण्यास मदत करते."
+        return text
+
+    class _EmptyWHO:
+        def search(self, q, top_k=2):
+            return []
+
+    res = verify_multilingual_answer(
+        question_audio_base64="bW9jay1hdWRpbw==",
+        answer="मधुमेहाच्या उपचारात मेटफॉर्मिन रक्तातील साखर कमी करते.",
+        translator=OfflineTranslator(translate_fn=fake_tr),
+        asr_fn=lambda b64, hint: {
+            "transcript": "मधुमेहाच्या उपचारात मेटफॉर्मिनची भूमिका काय आहे?",
+            "detected_language": {"code": "mr", "name": "Marathi"},
+        },
+        pubmed_fn=lambda q, n=5: ART,
+        who_retriever=_EmptyWHO(),
+        nli_loader=_ENTAIL_NLI,
+    )
+    assert res["detected_language"]["code"] == "mr"
+    assert res["asr_used"] is True
+    assert res["verification_status"] == "Supported"
+    assert res["corrected_answer_en"]
+    assert res["corrected_answer_original_lang"] == "मेटफॉर्मिन रक्तातील साखर कमी करण्यास मदत करते."
+
+    # 4. Flask /api/languages, /api/verify/multilingual (unsupported language -> 400), /api/speech/transcribe
+    langs_resp = c.get("/api/languages")
+    assert langs_resp.status_code == 200 and len(langs_resp.json["languages"]) == 13
+    assert c.post("/api/verify/multilingual", json={"question": "q", "answer": "a", "language": "xx"}).status_code == 400
+    assert c.post("/api/speech/transcribe", json={}).status_code == 400
+
+    monkeypatch.setattr(m, "get_offline_translator", lambda: OfflineTranslator(translate_fn=fake_tr))
+    monkeypatch.setattr(m, "pubmed_search", lambda q, n=5: ART)
+    monkeypatch.setattr(m, "load_nli", _ENTAIL_NLI)
+    mv_resp = c.post(
+        "/api/verify",
+        json={
+            "question": "मधुमेहाच्या उपचारात मेटफॉर्मिनची भूमिका काय आहे?",
+            "answer": "मधुमेहाच्या उपचारात मेटफॉर्मिन रक्तातील साखर कमी करते.",
+        },
+    )
+    assert mv_resp.status_code == 200
+    assert mv_resp.json["detected_language"]["code"] == "mr"
+    assert mv_resp.json["corrected_answer_en"] and mv_resp.json["corrected_answer_original_lang"]
+
 
 
 
