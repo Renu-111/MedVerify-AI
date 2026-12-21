@@ -1035,3 +1035,94 @@ def test_multilingual_detection_plain_answer_and_verify_endpoints(monkeypatch):
 
 
 
+
+
+class _NoWHO:
+    def search(self, q, top_k=2):
+        return []
+
+
+def _verify_ml(question, answer, translations, language=None):
+    from translation import OfflineTranslator, verify_multilingual_answer
+
+    seen = []
+
+    def fake_tr(text, src, tgt):
+        seen.append((src, tgt, text))
+        return translations.get(text, "translated text")
+
+    res = verify_multilingual_answer(
+        question=question, answer=answer, language=language,
+        translator=OfflineTranslator(translate_fn=fake_tr),
+        pubmed_fn=lambda *a, **k: [], who_retriever=_NoWHO(), nli_loader=lambda: None,
+    )
+    return res, seen
+
+
+def test_env_example_contains_no_api_keys():
+    from pathlib import Path
+    for line in (Path(__file__).parent / ".env.example").read_text(encoding="utf-8").splitlines():
+        name, _, value = line.partition("=")
+        if name.strip().endswith("_API_KEY"):
+            assert not value.strip(), f"{name} must stay empty in .env.example"
+
+
+def test_plain_language_replaces_whole_words_only():
+    from verification import plain_language_corrected_answer, simplify_medical_text as s
+
+    assert s("Sulfonylureas are hypoglycemic agents.") == "Sulfonylureas are hypoglycemic agents."
+    assert s("Angioedema is rare.") == "Angioedema is rare."
+    assert s("Hypertension is common.") == "High blood pressure is common."
+    assert s("Analgesics help.") == "Pain-relief medicines help."
+    out = plain_language_corrected_answer(
+        [{"label": "CONTRADICTED", "claim": "x", "evidence": [{"sentence": "WHO recommends vaccination."}]}]
+    )
+    assert "WHO recommends vaccination." in out
+
+
+def test_language_detection_mixed_text_and_wrong_choice():
+    from translation import detect_language_offline as d
+
+    assert d("Metformin (मेटफॉर्मिन) is a first-line medicine for type 2 diabetes.")["code"] == "en"
+    assert d("Type 2 diabetes में Metformin first-line medicine है")["code"] == "hi"
+    assert d("मेटफॉर्मिन एक दवा है", hint="en")["code"] == "hi"
+    assert d("டைப் 2 நீரிழிவு நோய்", hint="hi")["code"] == "ta"
+    assert d("मेटफॉर्मिन", hint="mr")["code"] == "mr"
+
+
+def test_multilingual_claims_keep_their_own_original_sentence():
+    a, b = "मेटफॉर्मिन शुगर कम करती है।", "एस्पिरिन खून पतला करती है।"
+    res, _ = _verify_ml("यह क्या है?", f"{a} {b}", {
+        a: "Metformin lowers blood sugar. Metformin treats type 2 diabetes.", b: "Aspirin thins the blood."})
+    assert [r["original_claim"] for r in res["results"]] == [a, a, b]
+
+
+def test_multilingual_flags_translation_that_changes_meaning():
+    neg, dose, ok = "यह दवा सुरक्षित नहीं है।", "रोज ५०० mg दवा लें।", "घाव ७ दिनों में ठीक होता है।"
+    res, _ = _verify_ml("क्या यह सुरक्षित है?", f"{neg} {dose} {ok}", {
+        neg: "This medicine is safe.", dose: "Take 50 mg of medicine daily.", ok: "The wound heals in seven days."})
+    methods = [r["method"] for r in res["results"]]
+    assert methods[:2] == ["translation_integrity_check"] * 2
+    assert methods[2] != "translation_integrity_check"
+    assert all(r["label"] == "UNSUPPORTED" and r["message"] for r in res["results"][:2])
+
+
+def test_native_question_with_english_answer_is_translated_for_search():
+    q, ans = "मेटफॉर्मिन क्या है?", "Metformin lowers blood sugar in type 2 diabetes."
+    res, seen = _verify_ml(q, ans, {q: "What is metformin?"})
+    assert res["translated_question_en"] == "What is metformin?"
+    assert res["translated_answer_en"] == ans
+    assert seen == [("hi", "en", q)]
+
+
+def test_missing_offline_models_fail_fast_without_downloading(monkeypatch):
+    import pytest
+    import translation.offline_multilingual as om
+
+    monkeypatch.setattr(om, "_weights_cached", lambda name: False)
+    monkeypatch.setenv("OFFLINE_NLLB_MODEL", "medverify/not-a-real-model")
+    r = c.post("/api/translate", json={"text": "नमस्ते दुनिया", "target_lang": "en"})
+    # The shared translator may already hold the default model name, so check the loader directly too.
+    assert r.status_code == 503 and "download_offline_models.py" in r.json["error"]
+    with pytest.raises(om.OfflineTranslationError, match="not downloaded"):
+        om._load_nllb("medverify/not-a-real-model")
