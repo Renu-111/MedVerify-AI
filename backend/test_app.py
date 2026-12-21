@@ -1126,3 +1126,86 @@ def test_missing_offline_models_fail_fast_without_downloading(monkeypatch):
     assert r.status_code == 503 and "download_offline_models.py" in r.json["error"]
     with pytest.raises(om.OfflineTranslationError, match="not downloaded"):
         om._load_nllb("medverify/not-a-real-model")
+
+
+def test_long_audio_is_cut_in_a_pause_without_losing_samples():
+    import numpy as np
+    from translation.offline_multilingual import _split_audio
+
+    sr = 16000
+    audio = np.full(70 * sr, 0.5, dtype=np.float32)
+    audio[26 * sr : 26 * sr + sr // 2] = 0.0  # half-second pause
+    chunks = _split_audio(audio, sr)
+    assert np.array_equal(np.concatenate(chunks), audio)
+    assert all(0 < len(ch) <= 30 * sr for ch in chunks)
+    assert 26 * sr <= len(chunks[0]) <= 26 * sr + sr // 2
+    assert len(_split_audio(audio[: 5 * sr], sr)) == 1
+
+
+def test_gemini_run_with_bad_key_is_refused_and_saved_results_stay(monkeypatch):
+    import app as app_module
+    from llm_providers.gemini_provider import GeminiProvider
+
+    started = []
+    monkeypatch.setattr(app_module, "_execute_gemini_models_job", lambda *a, **k: started.append(a))
+    monkeypatch.setattr("llm_providers.gemini_provider.requests.get", lambda *a, **k: type("R", (), {"status_code": 400})())
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
+    r = c.post("/api/llm/gemini-models/run", json={})
+    assert r.status_code == 400 and "not valid" in r.json["error"] and not started
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    assert "not set" in GeminiProvider().check_key()
+    assert c.get("/api/llm/gemini-models").json["has_saved_results"] is True
+
+
+def test_failed_gemini_run_never_replaces_saved_report(tmp_path, monkeypatch):
+    import json
+    import pytest
+    import scripts.compare_gemini_models as cg
+
+    raw, report, m = tmp_path / "raw", tmp_path / "report", "gemini-flash-latest"
+    raw.mkdir()
+    report.mkdir()
+    saved = json.dumps({"providers": {m: {"questions_answered_ok": 2, "questions_verified": 2}}})
+    (report / "comparison_metrics.json").write_text(saved, encoding="utf-8")
+    monkeypatch.setattr(cg, "RAW_DIR", raw)
+    monkeypatch.setattr(cg, "REPORT_DIR", report)
+
+    def write(status):
+        rows = [{"question_id": f"MEDQ-0{i}", "question": "What is metformin?", "provider": m, "model": m, "status": status,
+                 "answer": "Metformin lowers blood sugar levels." if status == "ok" else None,
+                 "error": None if status == "ok" else "API key not valid"} for i in (1, 2)]
+        (raw / "raw_responses_by_model.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows), encoding="utf-8")
+
+    def run(pubmed_fn):
+        return cg.verify([m], progress_cb=lambda *a: None, who_retriever=_NoWHO(), pubmed_fn=pubmed_fn, nli_loader=lambda: None)
+
+    def offline(*a, **k):
+        raise RuntimeError("offline")
+
+    write("error")
+    with pytest.raises(cg.ResultsProtectedError, match="kept unchanged.*API key not valid"):
+        run(lambda *a, **k: [])
+    write("ok")
+    with pytest.raises(cg.ResultsProtectedError):
+        run(offline)
+    assert (report / "comparison_metrics.json").read_text(encoding="utf-8") == saved
+    run(lambda *a, **k: [])  # a complete run does replace them
+    assert json.loads((report / "comparison_metrics.json").read_text(encoding="utf-8"))["providers"][m]["questions_verified"] == 2
+
+
+def test_failed_nvidia_rerun_keeps_saved_result(tmp_path, monkeypatch):
+    import json
+    import app as app_module
+    from llm_providers import LLMError
+
+    class _Bad:
+        def generate(self, **k):
+            raise LLMError("NVIDIA API authentication failed")
+
+    monkeypatch.setattr(app_module, "NVIDIA_COMPARE_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "get_nvidia_provider", lambda: _Bad())
+    good = json.dumps({"question_id": "MEDQ-01", "model": "x/y", "status": "ok", "verification_status": "verified"}) + "\n"
+    (tmp_path / "results.jsonl").write_text(good, encoding="utf-8")
+    r = c.post("/api/nvidia/compare", json={"model": "x/y", "question_id": "MEDQ-01"})
+    assert r.status_code == 502 and "saved result was kept" in r.json["error"]
+    assert (tmp_path / "results.jsonl").read_text(encoding="utf-8") == good

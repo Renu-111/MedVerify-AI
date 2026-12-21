@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,6 +64,41 @@ def generate(models: list[str], force: bool, progress_cb=None) -> Path:
     return merged
 
 
+class ResultsProtectedError(RuntimeError):
+    """A new run was less complete than the saved results, so the saved results were kept."""
+
+
+def _saved_counts(key: str) -> dict[str, int]:
+    path = REPORT_DIR / "comparison_metrics.json"
+    if not path.exists():
+        return {}
+    providers = json.loads(path.read_text(encoding="utf-8")).get("providers") or {}
+    return {m: int(p.get(key) or 0) for m, p in providers.items()}
+
+
+def ensure_not_worse(models: list[str], new: dict[str, int], key: str, reason: str = "") -> None:
+    """Never let failed answers (bad key, no quota, offline) replace good saved results."""
+    saved = _saved_counts(key)
+    worse = [f"{m}: {new.get(m, 0)} instead of {saved[m]}" for m in models if new.get(m, 0) < saved.get(m, 0)]
+    if worse or not any(new.get(m, 0) for m in models):
+        detail = "; ".join(worse) or "no answers"
+        raise ResultsProtectedError(
+            f"This run was incomplete ({detail}), so your saved results were kept unchanged."
+            + (f" Reason: {reason}" if reason else "")
+        )
+
+
+def _check_generated(models: list[str]) -> None:
+    rows = [
+        json.loads(l)
+        for l in (RAW_DIR / "raw_responses_by_model.jsonl").read_text(encoding="utf-8").splitlines()
+        if l.strip()
+    ]
+    ok = {m: sum(r["provider"] == m and r.get("status") == "ok" for r in rows) for m in models}
+    reason = next((str(r["error"]) for r in rows if r.get("status") != "ok" and r.get("error")), "")
+    ensure_not_worse(models, ok, "questions_answered_ok", reason[:200])
+
+
 def render_report(metrics: dict, models: list[str]) -> str:
     prov = metrics["providers"]
     cols = [m for m in models if m in prov]
@@ -100,12 +136,24 @@ def render_report(metrics: dict, models: list[str]) -> str:
 
 
 def verify(models: list[str], progress_cb=None, who_retriever=None, pubmed_fn=pubmed_search, nli_loader=load_nli) -> dict:
-    """Verify saved answers of `models` with the shared pipeline and write the report files."""
+    """Verify saved answers of `models`; replace the report files only if the run is complete."""
+    _check_generated(models)
+    staging = RAW_DIR / "staging"
+    calls = {"all": 0, "failed": 0}
+
+    def counted_pubmed(*args, **kwargs):
+        calls["all"] += 1
+        try:
+            return pubmed_fn(*args, **kwargs)
+        except Exception:
+            calls["failed"] += 1
+            raise
+
     metrics = verify_and_compare_llm_answers(
         questions_path=QUESTIONS_PATH,
         responses_path=RAW_DIR / "raw_responses_by_model.jsonl",
-        out_dir=REPORT_DIR,
-        pubmed_fn=pubmed_fn,
+        out_dir=staging,
+        pubmed_fn=counted_pubmed,
         who_retriever=who_retriever or WHOGuidelineRetriever(),
         nli_loader=nli_loader,
         progress_cb=progress_cb or _print_progress("verify"),
@@ -113,8 +161,22 @@ def verify(models: list[str], progress_cb=None, who_retriever=None, pubmed_fn=pu
     # The shared report renders a fixed OpenAI-vs-Gemini table; drop those empty placeholders
     # and write a table with one column per Gemini model instead.
     metrics["providers"] = {k: v for k, v in metrics["providers"].items() if k in models}
+    ensure_not_worse(
+        models,
+        {m: metrics["providers"].get(m, {}).get("questions_verified", 0) for m in models},
+        "questions_verified",
+        "evidence lookup failed for some answers",
+    )
+    # The pipeline tolerates PubMed errors by calling claims "unsupported"; many of them would skew the scores.
+    if _saved_counts("questions_verified") and calls["failed"] > 0.05 * calls["all"]:
+        raise ResultsProtectedError(
+            f"PubMed failed for {calls['failed']} of {calls['all']} searches, so your saved results were kept unchanged."
+        )
     metrics["models_compared"] = models
     metrics["evaluated_at"] = datetime.now(timezone.utc).isoformat()
+    metrics.pop("output_files", None)  # would point at the temporary staging folder
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(staging / "claim_verification_results.jsonl", REPORT_DIR / "claim_verification_results.jsonl")
     (REPORT_DIR / "comparison_metrics.json").write_text(json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8")
     (REPORT_DIR / "llm_comparison_report.md").write_text(render_report(metrics, models), encoding="utf-8")
     return metrics
@@ -165,9 +227,17 @@ def main() -> int:
         rejudge(args.models)
         print((REPORT_DIR / "llm_comparison_report.md").read_text(encoding="utf-8"))
         return 0
-    if not args.skip_generate:
-        generate(args.models, args.force)
-    verify(args.models)
+    try:
+        if not args.skip_generate:
+            problem = GeminiProvider().check_key()
+            if problem:
+                print(f"{problem} Saved results were not changed.")
+                return 1
+            generate(args.models, args.force)
+        verify(args.models)
+    except ResultsProtectedError as exc:
+        print(exc)
+        return 1
     print((REPORT_DIR / "llm_comparison_report.md").read_text(encoding="utf-8"))
     return 0
 

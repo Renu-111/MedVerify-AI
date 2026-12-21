@@ -313,6 +313,23 @@ def _load_whisper(model_name: str | None = None) -> tuple[Any, Any]:
     return proc, mod
 
 
+def _split_audio(audio: np.ndarray, sr: int, max_seconds: int = 30, search_seconds: int = 8) -> list[np.ndarray]:
+    """Split long audio into windows of at most `max_seconds`, cutting at the quietest moment so no word is split."""
+    window, search, frame = max_seconds * sr, search_seconds * sr, sr // 5
+    chunks: list[np.ndarray] = []
+    start = 0
+    while len(audio) - start > window:
+        lo = start + window - search
+        tail = audio[lo : start + window]
+        hop = frame // 4
+        energy = [float(np.mean(tail[i : i + frame] ** 2)) for i in range(0, len(tail) - frame + 1, hop)]
+        cut = lo + int(np.argmin(energy)) * hop + frame // 2
+        chunks.append(audio[start:cut])
+        start = cut
+    chunks.append(audio[start:])
+    return chunks
+
+
 def transcribe_audio_offline(
     audio_base64: str,
     language: str | None = None,
@@ -343,13 +360,9 @@ def transcribe_audio_offline(
         gen_kwargs["task"] = "transcribe"
 
     # Whisper only hears 30 s at a time, so longer recordings are transcribed window by window.
-    window = 30 * sr
     pieces: list[str] = []
     try:
-        for start in range(0, len(audio), window):
-            chunk = audio[start : start + window]
-            if start and len(chunk) < sr // 2:
-                break
+        for chunk in _split_audio(audio, sr):
             inputs = proc(chunk, sampling_rate=sr, return_tensors="pt")
             with torch.no_grad():
                 pred_ids = mod.generate(inputs.input_features, **gen_kwargs)

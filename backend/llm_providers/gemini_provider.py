@@ -6,6 +6,8 @@ import os
 import time
 from typing import Any
 
+import requests
+
 from .base import (
     DEFAULT_SYSTEM_PROMPT,
     LLMConfigurationError,
@@ -47,6 +49,20 @@ class GeminiProvider:
 
     def is_configured(self) -> bool:
         return bool(self.api_key)
+
+    def check_key(self) -> str | None:
+        """Return a readable problem with the API key, or None if Google accepts it (uses no quota)."""
+        if not self.api_key:
+            return "GEMINI_API_KEY is not set in backend/.env."
+        try:
+            resp = requests.get(
+                f"{self.base_url}/models", params={"pageSize": 1}, headers={"x-goog-api-key": self.api_key}, timeout=15
+            )
+        except requests.RequestException:
+            return "Could not reach Google to check the Gemini API key. Check your internet connection."
+        if resp.status_code in (400, 401, 403):
+            return "The GEMINI_API_KEY in backend/.env is not valid."
+        return None
 
     def generate(
         self,
