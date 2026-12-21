@@ -144,7 +144,8 @@ def _handle_llm_generate(provider_override: str | None = None):
     model = d.get("model")
     try:
         temperature = float(d.get("temperature", 0.2))
-        max_tokens = int(d.get("max_tokens", 512))
+        # NVIDIA's reasoning models spend tokens on thinking first; 512 can leave no room for the answer.
+        max_tokens = int(d.get("max_tokens", 1024 if provider == "nvidia" else 512))
     except (TypeError, ValueError):
         return jsonify(error="'temperature' must be a number and 'max_tokens' an integer"), 400
 
@@ -718,7 +719,8 @@ def verify():
         return jsonify(error="'question' and 'answer' are required"), 400
 
     detected = detect_language_offline(ans if len(ans) >= len(q) else q, hint=None if lang_hint == "auto" else lang_hint)
-    if detected["code"] != "en":
+    # A native-language question with an English answer also needs translating before the PubMed search.
+    if detected["code"] != "en" or detect_language_offline(q)["code"] != "en":
         try:
             return verify_multilingual_answer(
                 question=q,

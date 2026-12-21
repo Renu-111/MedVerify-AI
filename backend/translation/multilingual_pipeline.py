@@ -14,6 +14,7 @@ Implements Steps 1-9:
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Callable
 
 if __package__ and __package__.startswith("backend."):
@@ -35,7 +36,9 @@ else:
         verify_claim,
     )
 
+from .hindi_pipeline import extract_english_negations, extract_hindi_negations, extract_numbers
 from .offline_multilingual import (
+    _SENTENCE_SPLIT_RE,
     LANG_BY_CODE,
     OfflineASRError,
     OfflineTranslationError,
@@ -47,8 +50,31 @@ from .offline_multilingual import (
 
 def _split_multilingual_sentences(text: str) -> list[str]:
     """Segment Indic or Latin text into sentence units while keeping original wording intact."""
-    parts = [p.strip() for p in re.split(r"(?<=[।॥.!?؟])\s+|\n+", (text or "").strip()) if p.strip()]
+    parts = [p.strip() for p in _SENTENCE_SPLIT_RE.split((text or "").strip()) if p.strip()]
     return parts or ([text.strip()] if text and text.strip() else [])
+
+
+_NUMBER_WORDS = {
+    w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten".split())
+}
+
+
+def _translation_issues(source: str, translated: str, lang_code: str) -> list[str]:
+    """Catch translations that changed a number/dosage, or (Hindi) dropped or added a negation."""
+    issues: list[str] = []
+    ascii_src = "".join(str(unicodedata.digit(ch)) if ch.isdigit() else ch for ch in source)
+    found = set(extract_numbers(translated))
+    found |= {_NUMBER_WORDS[w] for w in re.findall(r"[a-z]+", translated.lower()) if w in _NUMBER_WORDS}
+    missing = [n for n in extract_numbers(ascii_src) if n not in found]
+    if missing:
+        issues.append(f"number(s) {', '.join(missing)} missing after translation")
+    if lang_code == "hi":
+        src_neg, dst_neg = extract_hindi_negations(source), extract_english_negations(translated)
+        if src_neg and not dst_neg:
+            issues.append("a negation such as 'not' was lost in translation")
+        elif dst_neg and not src_neg:
+            issues.append("a negation such as 'not' was added in translation")
+    return issues
 
 
 def verify_multilingual_answer(
@@ -97,43 +123,67 @@ def verify_multilingual_answer(
 
     tr = translator or OfflineTranslator()
 
-    # Step 4: Translate question & answer to English for the existing MedVerify-AI verifier
-    if lang_code == "en":
-        q_en = orig_q
-        ans_en = orig_ans
-        orig_sentences = _split_multilingual_sentences(orig_ans)
-        trans_backend = "none (English input)"
-    else:
-        q_en = tr.translate(orig_q, source_lang=lang_code, target_lang="en")
-        orig_sentences = _split_multilingual_sentences(orig_ans)
-        if len(orig_sentences) > 1:
-            translated_claims_en = [tr.translate(s, source_lang=lang_code, target_lang="en") for s in orig_sentences]
-            ans_en = " ".join(translated_claims_en)
-        else:
-            ans_en = tr.translate(orig_ans, source_lang=lang_code, target_lang="en")
-            translated_claims_en = split_claims(ans_en) or [ans_en]
-        trans_backend = tr.last_backend
+    # Step 4: Translate question & answer to English for the existing MedVerify-AI verifier.
+    # Each piece is translated only if it is not already English (mixed-language input is common).
+    trans_backend = "none (English input)"
 
-    # Step 5 & 6: Existing MedVerify-AI claim extraction, PubMed + WHO retrieval, and DeBERTa NLI
-    claims_en = split_claims(ans_en) or ([ans_en] if ans_en else [])
+    def to_english(text: str) -> tuple[str, str]:
+        nonlocal trans_backend
+        if detect_language(text)["code"] == "en":
+            return text, "en"
+        src = detect_language(text, hint=lang_code)["code"]
+        out = tr.translate(text, source_lang=src, target_lang="en")
+        trans_backend = tr.last_backend
+        return out, src
+
+    q_en, _ = to_english(orig_q)
+
+    # Step 5: Split claims sentence by sentence so every English claim keeps its own original sentence.
+    ans_parts: list[str] = []
+    claims: list[tuple[str, str, list[str]]] = []  # (English claim, original sentence, translation issues)
+    if lang_code == "en" and detect_language(orig_ans)["code"] == "en":
+        ans_parts.append(orig_ans)
+        claims = [(c, c, []) for c in split_claims(orig_ans)]
+    else:
+        for sentence in _split_multilingual_sentences(orig_ans):
+            sentence_en, src = to_english(sentence)
+            ans_parts.append(sentence_en)
+            issues = _translation_issues(sentence, sentence_en, src) if src != "en" else []
+            claims.extend((c, sentence, issues) for c in split_claims(sentence_en))
+    ans_en = " ".join(ans_parts)
+    if not claims and ans_en:
+        claims = [(ans_en, orig_ans, [])]
+
     retriever = EvidenceRetriever(
         pubmed_fn=pubmed_fn,
         who_retriever=who_retriever or WHOGuidelineRetriever(),
     )
 
     results: list[dict[str, Any]] = []
-    for idx, claim_en in enumerate(claims_en):
+    for claim_en, orig_claim, issues in claims:
+        if issues:
+            # A wrong dosage or a lost "not" would give a confidently wrong verdict, so do not judge it.
+            results.append(
+                {
+                    "claim": claim_en,
+                    "original_claim": orig_claim,
+                    "translated_claim_en": claim_en,
+                    "label": "UNSUPPORTED",
+                    "confidence": 0.0,
+                    "method": "translation_integrity_check",
+                    "manual_review_required": True,
+                    "message": f"Not checked: the translation may have changed the meaning ({'; '.join(issues)}). "
+                    "Please have a person review this claim.",
+                    "evidence": [],
+                }
+            )
+            continue
         ev = retriever.retrieve(question=q_en, claim=claim_en, pubmed_n=5, who_k=2)
         ver = verify_claim(
             claim_en,
             ev["pubmed_articles"],
             who_passages=ev["who_passages"],
             nli_loader=nli_loader,
-        )
-        orig_claim = (
-            orig_sentences[idx]
-            if idx < len(orig_sentences)
-            else (orig_ans if lang_code != "en" else claim_en)
         )
         results.append(
             {
@@ -157,7 +207,10 @@ def verify_multilingual_answer(
     if lang_code == "en":
         corrected_orig = corrected_en
     else:
-        corrected_orig = tr.translate(corrected_en, source_lang="en", target_lang=lang_code)
+        try:
+            corrected_orig = tr.translate(corrected_en, source_lang="en", target_lang=lang_code)
+        except OfflineTranslationError:
+            corrected_orig = ""  # keep the finished verification; the page then shows only the English answer
 
     return {
         "detected_language": detected,

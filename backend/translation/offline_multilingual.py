@@ -59,6 +59,10 @@ _ASSAMESE_CHARS = re.compile(r"[ৰৱ]")
 _ASSAMESE_MARKERS = ("নহয়", "কৰিব", "পৰা", "আৰু", "হৈছে", "দৰব")
 _BENGALI_MARKERS = ("এবং", "করে", "থেকে", "জন্য", "ওষুধ", "চিকিৎসা", "হয়")
 
+# Languages written in the same script: a user's choice may pick between these, but never override the script.
+_SCRIPT_GROUPS = ({"hi", "mr"}, {"bn", "as"})
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[।॥.!?؟۔])\s+|\n+")
+
 _NLLB_CACHE: dict[str, tuple[Any, Any]] = {}
 _WHISPER_CACHE: dict[str, tuple[Any, Any]] = {}
 
@@ -73,12 +77,19 @@ class OfflineASRError(Exception):
 
 def detect_language(text: str, hint: str | None = None) -> dict[str, str]:
     """Detect the primary language from Unicode script and disambiguate Devanagari/Bengali-Assamese."""
-    if hint and hint.strip().lower() in LANG_BY_CODE:
-        return dict(LANG_BY_CODE[hint.strip().lower()])
+    hint_code = (hint or "").strip().lower()
+    code = _detect_code(text)
+    if hint_code in LANG_BY_CODE:
+        same_script = any({hint_code, code} <= group for group in _SCRIPT_GROUPS)
+        if code == "en" or same_script:
+            code = hint_code
+    return dict(LANG_BY_CODE[code])
 
+
+def _detect_code(text: str) -> str:
     norm = unicodedata.normalize("NFC", text or "").strip()
     if not norm:
-        return dict(LANG_BY_CODE["en"])
+        return "en"
 
     counts: dict[str, int] = {}
     for key, pat in _SCRIPT_RANGES:
@@ -87,28 +98,34 @@ def detect_language(text: str, hint: str | None = None) -> dict[str, str]:
             counts[key] = hits
 
     if not counts:
-        return dict(LANG_BY_CODE["en"])
+        return "en"
 
     top_script = max(counts, key=counts.get)
+    # Mostly-English text that merely quotes a native word, e.g. "Metformin (मेटफॉर्मिन) is ...", is English.
+    latin = len(re.findall(r"[A-Za-z]", norm))
+    if latin > 2 * counts[top_script]:
+        words = set(re.findall(r"[\u0900-\u09FF]+", norm))
+        if not words & {*_HINDI_MARKERS, *_MARATHI_MARKERS, *_BENGALI_MARKERS, *_ASSAMESE_MARKERS}:
+            return "en"
     if top_script == "hi_mr":
         if "ळ" in norm or "ऱ" in norm:
-            return dict(LANG_BY_CODE["mr"])
+            return "mr"
         tokens = set(re.findall(r"[\u0900-\u097F]+", norm))
         mr_score = sum(1 for w in _MARATHI_MARKERS if w in tokens)
         hi_score = sum(1 for w in _HINDI_MARKERS if w in tokens)
         code = "mr" if mr_score > hi_score else "hi"
-        return dict(LANG_BY_CODE[code])
+        return code
 
     if top_script == "bn_as":
         if _ASSAMESE_CHARS.search(norm):
-            return dict(LANG_BY_CODE["as"])
+            return "as"
         tokens = set(re.findall(r"[\u0980-\u09FF]+", norm))
         as_score = sum(1 for w in _ASSAMESE_MARKERS if w in tokens)
         bn_score = sum(1 for w in _BENGALI_MARKERS if w in tokens)
         code = "as" if as_score > bn_score else "bn"
-        return dict(LANG_BY_CODE[code])
+        return code
 
-    return dict(LANG_BY_CODE[top_script])
+    return top_script
 
 
 def _load_nllb(model_name: str | None = None) -> tuple[Any, Any]:
@@ -122,43 +139,44 @@ def _load_nllb(model_name: str | None = None) -> tuple[Any, Any]:
         raise OfflineTranslationError(f"transformers/torch required for offline translation: {exc}") from exc
 
     try:
-        try:
-            tok = AutoTokenizer.from_pretrained(resolved, local_files_only=True)
-            mod = AutoModelForSeq2SeqLM.from_pretrained(resolved, local_files_only=True)
-        except Exception:
-            tok = AutoTokenizer.from_pretrained(resolved)
-            mod = AutoModelForSeq2SeqLM.from_pretrained(resolved)
+        # Never download (~2.5 GB) inside a web request; scripts/download_offline_models.py does that once.
+        tok = AutoTokenizer.from_pretrained(resolved, local_files_only=True)
+        mod = AutoModelForSeq2SeqLM.from_pretrained(resolved, local_files_only=True)
         mod = torch.ao.quantization.quantize_dynamic(mod, {torch.nn.Linear}, dtype=torch.qint8)
         mod.eval()
     except Exception as exc:
+        if not _weights_cached(resolved):
+            raise OfflineTranslationError(f"The offline translation model '{resolved}' is not downloaded yet.") from exc
         raise OfflineTranslationError(f"Failed to load offline translation model '{resolved}': {exc}") from exc
 
     _NLLB_CACHE[resolved] = (tok, mod)
     return tok, mod
 
 
+def _weights_cached(model_name: str) -> bool:
+    """True only when the model weights (not just the small config file) are available locally."""
+    if os.path.isdir(model_name):
+        return True
+    try:
+        from huggingface_hub import try_to_load_from_cache
+    except ImportError:
+        return False
+    names = ("model.safetensors", "pytorch_model.bin", "model.safetensors.index.json", "pytorch_model.bin.index.json")
+    return any(isinstance(try_to_load_from_cache(model_name, n), str) for n in names)
+
+
 def is_nllb_cached(model_name: str | None = None) -> bool:
     resolved = (model_name or os.getenv("OFFLINE_NLLB_MODEL", "")).strip() or DEFAULT_NLLB_MODEL
     if resolved in _NLLB_CACHE:
         return True
-    try:
-        from transformers import AutoConfig
-        AutoConfig.from_pretrained(resolved, local_files_only=True)
-        return True
-    except Exception:
-        return False
+    return _weights_cached(resolved)
 
 
 def is_whisper_cached(model_name: str | None = None) -> bool:
     resolved = (model_name or os.getenv("OFFLINE_WHISPER_MODEL", "")).strip() or DEFAULT_WHISPER_MODEL
     if resolved in _WHISPER_CACHE:
         return True
-    try:
-        from transformers import AutoConfig
-        AutoConfig.from_pretrained(resolved, local_files_only=True)
-        return True
-    except Exception:
-        return False
+    return _weights_cached(resolved)
 
 
 class OfflineTranslator:
@@ -195,9 +213,12 @@ class OfflineTranslator:
             tok, mod = _load_nllb(self.model_name)
         except OfflineTranslationError as nllb_exc:
             if src == "hi" and tgt == "en":
-                from .hindi_pipeline import HindiTranslator, TranslationError
+                from .hindi_pipeline import DEFAULT_LOCAL_HI_EN_MODEL, HindiTranslator, TranslationError
 
+                hi_model = os.getenv("LOCAL_TRANSLATION_MODEL", "").strip() or DEFAULT_LOCAL_HI_EN_MODEL
                 try:
+                    if not _weights_cached(hi_model):
+                        raise TranslationError(f"'{hi_model}' is not downloaded.")
                     hi_tr = HindiTranslator()
                     out = hi_tr._translate_local(clean, "hi", "en")
                     self.last_backend = hi_tr.last_backend or "offline:Helsinki-NLP/opus-mt-hi-en"
@@ -211,7 +232,7 @@ class OfflineTranslator:
         tgt_nllb = LANG_BY_CODE[tgt]["nllb"]
 
         # Split long multi-sentence text to stay well within NLLB's 512 token context on CPU
-        parts = [p.strip() for p in re.split(r"(?<=[।॥.!?])\s+|\n+", clean) if p.strip()]
+        parts = [p.strip() for p in _SENTENCE_SPLIT_RE.split(clean) if p.strip()]
         if not parts:
             parts = [clean]
 
@@ -277,22 +298,19 @@ def _load_whisper(model_name: str | None = None) -> tuple[Any, Any]:
         raise OfflineASRError(f"transformers required for offline ASR: {exc}") from exc
 
     try:
-        try:
-            proc = AutoProcessor.from_pretrained(resolved, local_files_only=True)
-            mod = AutoModelForSpeechSeq2SeqLM_compat(AutoModelForSpeechSeq2Seq, resolved, True)
-        except Exception:
-            proc = AutoProcessor.from_pretrained(resolved)
-            mod = AutoModelForSpeechSeq2SeqLM_compat(AutoModelForSpeechSeq2Seq, resolved, False)
+        proc = AutoProcessor.from_pretrained(resolved, local_files_only=True)
+        mod = AutoModelForSpeechSeq2Seq.from_pretrained(resolved, local_files_only=True)
         mod.eval()
     except Exception as exc:
+        if not _weights_cached(resolved):
+            raise OfflineASRError(
+                f"The offline speech model '{resolved}' is not downloaded yet. "
+                "Run `python scripts/download_offline_models.py` once, then try again."
+            ) from exc
         raise OfflineASRError(f"Failed to load offline Whisper ASR model '{resolved}': {exc}") from exc
 
     _WHISPER_CACHE[resolved] = (proc, mod)
     return proc, mod
-
-
-def AutoModelForSpeechSeq2SeqLM_compat(cls: Any, resolved: str, local_only: bool) -> Any:
-    return cls.from_pretrained(resolved, local_files_only=local_only)
 
 
 def transcribe_audio_offline(
@@ -315,16 +333,30 @@ def transcribe_audio_offline(
     else:
         raise OfflineASRError(f"Unsupported ASR language '{hint}'.")
 
+    if hint_lang == "or":
+        raise OfflineASRError("Voice input is not available for Odia (Whisper does not support it). Please type instead.")
+
     proc, mod = _load_whisper(model_name)
-    inputs = proc(audio, sampling_rate=sr, return_tensors="pt")
     gen_kwargs: dict[str, Any] = {"max_new_tokens": 224}
     if hint_lang:
         gen_kwargs["language"] = LANG_BY_CODE[hint_lang]["name"].lower()
         gen_kwargs["task"] = "transcribe"
 
-    with torch.no_grad():
-        pred_ids = mod.generate(inputs.input_features, **gen_kwargs)
-    transcript = str(proc.batch_decode(pred_ids, skip_special_tokens=True)[0] or "").strip()
+    # Whisper only hears 30 s at a time, so longer recordings are transcribed window by window.
+    window = 30 * sr
+    pieces: list[str] = []
+    try:
+        for start in range(0, len(audio), window):
+            chunk = audio[start : start + window]
+            if start and len(chunk) < sr // 2:
+                break
+            inputs = proc(chunk, sampling_rate=sr, return_tensors="pt")
+            with torch.no_grad():
+                pred_ids = mod.generate(inputs.input_features, **gen_kwargs)
+            pieces.append(str(proc.batch_decode(pred_ids, skip_special_tokens=True)[0] or "").strip())
+    except Exception as exc:
+        raise OfflineASRError(f"Speech recognition failed: {exc}") from exc
+    transcript = " ".join(p for p in pieces if p)
     if not transcript:
         raise OfflineASRError("No speech was recognized in the audio recording.")
 

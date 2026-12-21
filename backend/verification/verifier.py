@@ -209,7 +209,13 @@ def simplify_medical_text(text: str) -> str:
     """Replace common clinical jargon with everyday language for patient-friendly output."""
     out = (text or "").strip()
     for term, plain in _PLAIN_MEDICAL_TERMS:
-        out = re.sub(re.escape(term), plain, out, flags=re.IGNORECASE)
+        # Whole words only (optional plural), so "hypoglycemic" or "angioedema" are never half-replaced.
+        def _swap(m: re.Match[str], plain: str = plain) -> str:
+            word = plain + (m.group(1) or "")
+            return word[0].upper() + word[1:] if m.group(0)[0].isupper() else word
+
+        plural = "(s?)" if plain.endswith("medicine") else "()"
+        out = re.sub(rf"(?<![\w-]){re.escape(term)}{plural}(?![\w-])", _swap, out, flags=re.IGNORECASE)
     return re.sub(r"\s+", " ", out).strip()
 
 
@@ -253,7 +259,7 @@ def plain_language_corrected_answer(results: list[dict[str, Any]]) -> str:
             contradicted_count += 1
             if evidence:
                 ev_sent = simplify_medical_text(evidence[0].get("sentence", ""))
-                sentences.append(f"Be careful: medical studies do not support part of this answer. Instead, evidence shows that {ev_sent[0].lower() + ev_sent[1:] if len(ev_sent) > 1 else ev_sent}")
+                sentences.append(f"Be careful: medical studies do not support part of this answer. Instead, evidence shows: {ev_sent}")
             else:
                 sentences.append("Be careful: medical evidence disagrees with one of the statements in this answer.")
         else:
