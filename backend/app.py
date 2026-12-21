@@ -483,6 +483,9 @@ def run_gemini_models_comparison():
     models = d.get("models") or GEMINI_DEFAULT_MODELS
     if not isinstance(models, list) or not all(isinstance(m, str) and m.startswith("gemini") for m in models):
         return jsonify(error="'models' must be a list of Gemini model names"), 400
+    problem = get_provider_manager().get_provider("gemini").check_key()
+    if problem:
+        return jsonify(error=f"{problem} The saved results were not changed; you can still view them all."), 400
     force = bool(d.get("force", False))
     threading.Thread(target=_execute_gemini_models_job, args=(models, force), daemon=True).start()
     return jsonify(started=True, job=dict(_comparison_job)), 202
@@ -615,8 +618,12 @@ def nvidia_compare_one():
 
     with _nvidia_lock:  # keep one row per (question, model): a re-run replaces the old one
         NVIDIA_COMPARE_DIR.mkdir(parents=True, exist_ok=True)
-        rows = [r for r in _read_jsonl(_nvidia_results_path())
-                if (r.get("question_id"), r.get("model")) != (qid, model)]
+        saved = _read_jsonl(_nvidia_results_path())
+        old = next((r for r in saved if (r.get("question_id"), r.get("model")) == (qid, model)), None)
+        if row["verification_status"] != "verified" and old and old.get("verification_status") == "verified":
+            # A failed re-run (bad key, no quota, offline) must not wipe a good saved result.
+            return jsonify(error=f"{row['error']} (The saved result was kept.)"), 502
+        rows = [r for r in saved if r is not old]
         rows.append(row)
         _nvidia_results_path().write_text(
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")

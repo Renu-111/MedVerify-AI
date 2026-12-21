@@ -275,9 +275,11 @@ export default function LLMComparison({ apiBase }) {
       )}
 
       <div className="cmp-toolbar">
-        <button className="primary" type="button" onClick={startRun} disabled={isRunning || loading}>
-          {isRunning ? "Running comparison…" : "Run comparison (20 questions)"}
-        </button>
+        {payload?.gemini_configured && (
+          <button className="primary" type="button" onClick={startRun} disabled={isRunning || loading}>
+            {isRunning ? "Running comparison…" : hasResults ? "Re-run comparison (20 questions)" : "Run comparison (20 questions)"}
+          </button>
+        )}
         <button className="ghost" type="button" onClick={fetchComparison} disabled={loading}>
           Reload results
         </button>
@@ -291,14 +293,20 @@ export default function LLMComparison({ apiBase }) {
             </a>
           </>
         )}
-        <label className="check-inline">
-          <input type="checkbox" checked={forceRun} onChange={(e) => setForceRun(e.target.checked)} disabled={isRunning} />
-          Regenerate answers (otherwise re-use saved ones)
-        </label>
+        {payload?.gemini_configured && (
+          <label className="check-inline">
+            <input type="checkbox" checked={forceRun} onChange={(e) => setForceRun(e.target.checked)} disabled={isRunning} />
+            Regenerate answers (otherwise re-use saved ones)
+          </label>
+        )}
       </div>
 
       {payload && !payload.gemini_configured && (
-        <p className="error" role="alert">GEMINI_API_KEY is not set in backend/.env.</p>
+        <p className="notice">
+          {hasResults
+            ? "You are viewing the saved results. No Gemini API key is needed to see them."
+            : "No saved results found. Add GEMINI_API_KEY to backend/.env to run the comparison."}
+        </p>
       )}
       {error && <p role="alert" className="error">{error}</p>}
 
@@ -315,7 +323,7 @@ export default function LLMComparison({ apiBase }) {
         </div>
       )}
 
-      {!hasResults && !loading && !isRunning && (
+      {!hasResults && !loading && !isRunning && payload?.gemini_configured && (
         <p className="notice">No saved results yet. Click <b>Run comparison</b> to generate and verify answers.</p>
       )}
 
